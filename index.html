@@ -208,9 +208,215 @@
     color: #64748b;
     padding: 8px 12px 16px;
   }
+
+  /* ===== PackScan Continuous Waybill Barcode/QR Verifier Mode (#scan;<key>) ===== */
+  .scan-app { display: none; min-height: 100vh; background: #0f172a; color: #f8fafc; padding-bottom: 28px; }
+  .scan-app.active { display: block; }
+  .scan-top {
+    position: sticky; top: 0; z-index: 40;
+    background: #0b1120; border-bottom: 1px solid #1e293b;
+    padding: 8px 10px;
+  }
+  .scan-top-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .scan-title { font-size: 13.5px; font-weight: 900; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .scan-stat { font-size: 12.5px; font-weight: 800; color: #86efac; margin-top: 2px; }
+  .scan-btns { display: flex; gap: 5px; flex-shrink: 0; }
+  .sbtn {
+    appearance: none; border: 1px solid #334155; background: #1e293b; color: #e2e8f0;
+    padding: 5px 8px; border-radius: 8px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+    white-space: nowrap;
+  }
+  .sbtn.on { background: #16a34a; border-color: #22c55e; color: #fff; }
+  .sbtn.warn { background: #b45309; border-color: #f59e0b; color: #fff; }
+  .scan-cam-wrap {
+    position: relative; width: 100%; height: 220px; background: #000; overflow: hidden;
+    border-bottom: 2px solid #334155;
+  }
+  .scan-cam-wrap.paused { height: 52px; }
+  .scan-cam-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .scan-cam-wrap.paused video, .scan-cam-wrap.paused .scan-reticle { display: none; }
+  .scan-reticle {
+    position: absolute; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  .scan-box {
+    width: 84%; max-width: 360px; height: 96px;
+    border: 2.5px solid #22c55e; border-radius: 12px;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.36);
+    position: relative;
+  }
+  .scan-laser {
+    position: absolute; left: 8px; right: 8px; top: 50%; height: 2px;
+    background: #ef4444; box-shadow: 0 0 8px #ef4444;
+    animation: scanPulse 1.6s ease-in-out infinite;
+  }
+  @keyframes scanPulse { 0%,100% { transform: translateY(-28px); opacity: .7; } 50% { transform: translateY(28px); opacity: 1; } }
+  .scan-cam-hud {
+    position: absolute; left: 8px; right: 8px; bottom: 6px;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .scan-cam-hint {
+    background: rgba(15,23,42,0.78); color: #f8fafc; font-size: 11px; font-weight: 800;
+    padding: 3px 8px; border-radius: 999px;
+  }
+  .scan-manual-bar {
+    display: flex; gap: 6px; padding: 8px 10px; background: #1e293b; border-bottom: 1px solid #334155;
+  }
+  .scan-input {
+    flex: 1; min-width: 0; border: 1.5px solid #475569; border-radius: 9px;
+    background: #0f172a; color: #fff; font-size: 15px; font-weight: 800;
+    padding: 8px 10px; outline: none;
+  }
+  .scan-input:focus { border-color: #38bdf8; }
+  .scan-go {
+    border: 0; border-radius: 9px; background: #2563eb; color: #fff;
+    font-size: 14px; font-weight: 900; padding: 0 14px; cursor: pointer;
+  }
+  .scan-result { padding: 10px; }
+  .scan-idle {
+    background: #1e293b; border: 1.5px dashed #475569; border-radius: 14px;
+    padding: 26px 16px; text-align: center; color: #cbd5e1;
+  }
+  .scan-idle h3 { margin: 0 0 6px; color: #fff; font-size: 18px; }
+  .scan-idle p { margin: 4px 0; font-size: 13px; color: #94a3b8; }
+  .scan-banner {
+    border-radius: 12px; padding: 11px 12px; text-align: center; margin-bottom: 10px;
+    color: #fff; font-weight: 900;
+  }
+  .scan-banner.ok { background: linear-gradient(135deg, #16a34a, #15803d); }
+  .scan-banner.same-multi { background: linear-gradient(135deg, #dc2626, #ea580c); animation: flashAlert .7s ease 3; }
+  .scan-banner.multi-sku { background: linear-gradient(135deg, #7c3aed, #dc2626); animation: flashAlert .7s ease 3; }
+  .scan-banner.dup { background: linear-gradient(135deg, #b91c1c, #7f1d1d); border: 2px solid #fef08a; animation: flashAlert .5s ease 4; }
+  .scan-banner.err { background: #b45309; }
+  @keyframes flashAlert { 0%,100% { filter: brightness(1); } 50% { filter: brightness(1.3); } }
+  .scan-banner .b-main { font-size: 20px; line-height: 1.2; }
+  .scan-banner .b-sub { font-size: 13.5px; color: #fef08a; margin-top: 3px; }
+  .scan-meta-strip {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+    background: #1e293b; border: 1px solid #334155; border-radius: 10px;
+    padding: 7px 10px; margin-bottom: 10px; font-size: 13px; font-weight: 800;
+  }
+  .scan-seq-pill { background: #fef08a; color: #0f172a; padding: 2px 9px; border-radius: 6px; font-size: 16px; font-weight: 900; }
+  .scan-items-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .scan-items-grid.one { grid-template-columns: 1fr; max-width: 340px; margin: 0 auto; }
+  .scan-item-card {
+    background: #fff; color: #0f172a; border-radius: 12px; overflow: hidden;
+    border: 3px solid #2563eb; position: relative; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.28);
+  }
+  .scan-item-card.multi-qty { border-color: #dc2626; background: #fef9c3; }
+  .scan-item-card.checked { opacity: 0.48; filter: grayscale(0.4); }
+  .scan-item-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 5px 8px; color: #fff; font-weight: 900; font-size: 13px;
+  }
+  .scan-item-head .p-pill { background: #0f172a; color: #fff; padding: 1px 7px; border-radius: 5px; }
+  .scan-item-head .q-pill { background: #1e293b; color: #fff; padding: 1px 7px; border-radius: 5px; }
+  .scan-item-card.multi-qty .scan-item-head .q-pill { background: #dc2626; color: #fef08a; font-size: 14px; }
+  .scan-photo-box {
+    position: relative; width: 100%; aspect-ratio: 1 / 1; background-color: #fff;
+    background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;
+  }
+  .scan-qty-badge {
+    position: absolute; right: 8px; bottom: 8px;
+    background: #dc2626; color: #fff; border: 3px solid #fff;
+    border-radius: 12px; padding: 4px 12px; font-size: 28px; font-weight: 900;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+  }
+  .scan-check-ov {
+    position: absolute; inset: 0; background: rgba(22,163,74,0.45);
+    display: none; align-items: center; justify-content: center;
+  }
+  .scan-item-card.checked .scan-check-ov { display: flex; }
+  .scan-check-ov span {
+    background: #16a34a; color: #fff; font-weight: 900; font-size: 18px;
+    padding: 6px 14px; border-radius: 999px; border: 2px solid #fff;
+  }
+  .scan-item-foot {
+    padding: 7px 8px; text-align: center; font-weight: 900; font-size: 15px;
+    border-top: 1px solid #e2e8f0; background: #f8fafc;
+  }
+  .scan-item-csku { font-size: 11px; color: #64748b; font-weight: 700; margin-top: 2px; }
+  .scan-pick-list {
+    display: flex; flex-direction: column; gap: 6px; margin-top: 8px;
+  }
+  .scan-pick-row {
+    background: #1e293b; border: 1px solid #334155; border-radius: 9px;
+    padding: 9px 11px; display: flex; align-items: center; justify-content: space-between;
+    color: #fff; font-weight: 800; font-size: 13px; cursor: pointer;
+  }
+  .scan-modal {
+    display: none; position: fixed; inset: 0; z-index: 60;
+    background: rgba(2,6,23,0.92); padding: 12px; overflow-y: auto;
+  }
+  .scan-modal.open { display: block; }
+  .scan-modal-card {
+    max-width: 560px; margin: 0 auto; background: #1e293b; border-radius: 14px;
+    padding: 12px; border: 1px solid #334155;
+  }
 </style>
 </head>
 <body>
+  <div id="scanApp" class="scan-app">
+    <div class="scan-top">
+      <div class="scan-top-row">
+        <div style="min-width:0">
+          <div class="scan-title" id="scanTitle">📷 PACK SCANNER</div>
+          <div class="scan-stat" id="scanStat">Loading batch...</div>
+        </div>
+        <div class="scan-btns">
+          <button class="sbtn on" id="scanSoundBtn" type="button">🔊</button>
+          <button class="sbtn" id="scanListBtn" type="button">📋 List</button>
+        </div>
+      </div>
+      <div class="prog-track" style="margin:6px 0 0"><div class="prog-fill" id="scanProgFill"></div></div>
+    </div>
+
+    <div class="scan-cam-wrap" id="scanCamWrap">
+      <video id="scanVideo" playsinline muted autoplay></video>
+      <div class="scan-reticle">
+        <div class="scan-box"><div class="scan-laser"></div></div>
+      </div>
+      <div class="scan-cam-hud">
+        <span class="scan-cam-hint" id="scanCamStatus">📷 Starting camera...</span>
+        <div style="display:flex;gap:5px">
+          <button class="sbtn" id="scanTorchBtn" type="button" style="display:none">🔦</button>
+          <button class="sbtn" id="scanPauseBtn" type="button">⏸ Pause</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="scan-manual-bar">
+      <input class="scan-input" id="scanManualInput" type="text" autocomplete="off" placeholder="Scan barcode / last 4 digits / #Seq..." />
+      <button class="scan-go" id="scanManualGo" type="button">GO</button>
+    </div>
+
+    <div class="scan-result" id="scanResult">
+      <div class="scan-idle">
+        <h3>📷 Ready to Scan / Handa nang Mag-scan</h3>
+        <p>Point camera at the <strong>TOP BARCODE</strong> or QR on any waybill</p>
+        <p style="color:#fde68a">Itapat sa BARCODE o QR sa waybill · O i-type ang huling 4 na numero</p>
+      </div>
+    </div>
+
+    <div class="scan-modal" id="scanModal">
+      <div class="scan-modal-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+          <strong style="font-size:15px" id="scanModalTitle">Batch Orders</strong>
+          <div style="display:flex;gap:6px">
+            <button class="sbtn warn" id="scanResetBtn" type="button">↺ Reset</button>
+            <button class="sbtn on" id="scanModalClose" type="button">✕ Close</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;margin-bottom:8px">
+          <button class="sbtn on" id="scanTabRemain" type="button">Unpacked</button>
+          <button class="sbtn" id="scanTabDone" type="button">Packed</button>
+        </div>
+        <div id="scanModalBody" class="scan-pick-list"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="topbar" id="topbar" style="display:none">
     <div class="top-row1">
       <div class="title-block">
@@ -324,6 +530,534 @@
     return "https://pomf2.lain.la/f/" + code;
   }
 
+  /* ==================== PACKSCAN CONTINUOUS BARCODE/QR MODE (#scan;<key>) ==================== */
+  var rawHash = (location.hash && location.hash.length > 1)
+    ? location.hash.slice(1)
+    : (location.search && location.search.length > 1 ? location.search.slice(1) : "");
+
+  if (rawHash.indexOf("scan;") === 0) {
+    initPackScanMode(rawHash.slice(5));
+    return;
+  }
+
+  function initPackScanMode(scanKey) {
+    document.getElementById("statusBox").style.display = "none";
+    document.getElementById("scanApp").classList.add("active");
+    document.title = "PackScan · Waybill Verifier";
+
+    var key = String(scanKey || "").split(";")[0].trim();
+    var storeKey = "xm_packscan_v1_" + key;
+    var soundOn = true;
+    var camPaused = false;
+    var torchOn = false;
+    var activeTrack = null;
+    var packedMap = {}; // seq -> timestamp
+    try { packedMap = JSON.parse(localStorage.getItem(storeKey) || "{}") || {}; } catch (e) { packedMap = {}; }
+
+    var data = null;
+    var byTrack = new Map();
+    var byOrder = new Map();
+    var bySeq = new Map();
+    var allTrackPairs = []; // [UPPER_TRACK, orderObj] for noisy QR substring extraction
+    var allOrderPairs = []; // [ORDER_SN, orderObj]
+    var lastScannedCode = "";
+    var lastScannedAt = 0;
+    var modalTab = "remain";
+
+    // Crisp Web Audio synthesized sounds (zero audio files needed!)
+    var audioCtx = null;
+    function playTone(type) {
+      if (!soundOn) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        var now = audioCtx.currentTime;
+        function beep(freq, startOff, dur, wave, vol) {
+          var o = audioCtx.createOscillator();
+          var g = audioCtx.createGain();
+          o.type = wave || "sine";
+          o.frequency.setValueAtTime(freq, now + startOff);
+          g.gain.setValueAtTime(vol || 0.25, now + startOff);
+          g.gain.exponentialRampToValueAtTime(0.001, now + startOff + dur);
+          o.connect(g); g.connect(audioCtx.destination);
+          o.start(now + startOff); o.stop(now + startOff + dur);
+        }
+        if (type === "ok") {
+          beep(1046, 0, 0.12, "sine", 0.28);
+          beep(1318, 0.09, 0.16, "sine", 0.25);
+        } else if (type === "multi") {
+          beep(880, 0, 0.11, "triangle", 0.32);
+          beep(1174, 0.13, 0.11, "triangle", 0.32);
+          beep(1568, 0.26, 0.18, "triangle", 0.32);
+        } else {
+          beep(260, 0, 0.18, "sawtooth", 0.24);
+          beep(200, 0.20, 0.24, "sawtooth", 0.24);
+        }
+      } catch (e) {}
+    }
+
+    function vib(pat) {
+      if (navigator.vibrate) { try { navigator.vibrate(pat); } catch (e) {} }
+    }
+
+    function shelfColor(sh) {
+      var u = String(sh || "").toUpperCase();
+      if (u === "2F-BIG") return "#ea580c";
+      if (u.indexOf("2F") === 0) return "#7c3aed";
+      if (u.indexOf("L") === 0) return "#2563eb";
+      if (u.indexOf("R") === 0) return "#0d9488";
+      return "#475569";
+    }
+
+    function escH(s) {
+      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function savePacked() {
+      try { localStorage.setItem(storeKey, JSON.stringify(packedMap)); } catch (e) {}
+    }
+
+    function updateProgress() {
+      if (!data) return;
+      var total = data.o.length;
+      var done = 0;
+      for (var i = 0; i < total; i++) {
+        if (packedMap[String(data.o[i][0])]) done++;
+      }
+      var pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      document.getElementById("scanStat").textContent = "PACKED: " + done + " / " + total + " (" + pct + "%) · LEFT " + (total - done);
+      document.getElementById("scanProgFill").style.width = pct + "%";
+    }
+
+    function indexBatch(json) {
+      data = json;
+      byTrack.clear(); byOrder.clear(); bySeq.clear();
+      allTrackPairs = []; allOrderPairs = [];
+      for (var i = 0; i < (data.o || []).length; i++) {
+        var row = data.o[i];
+        var obj = {
+          seq: row[0],
+          courier: row[1] || "",
+          tracking: String(row[2] || "").trim().toUpperCase(),
+          orderSn: String(row[3] || "").trim().toUpperCase(),
+          extraSns: row[4] ? String(row[4]).split(",").map(function (s) { return s.trim().toUpperCase(); }).filter(Boolean) : [],
+          items: row[5] || []
+        };
+        bySeq.set(String(obj.seq), obj);
+        if (obj.tracking) {
+          byTrack.set(obj.tracking, obj);
+          if (obj.tracking.length >= 8) allTrackPairs.push([obj.tracking, obj]);
+        }
+        if (obj.orderSn) {
+          byOrder.set(obj.orderSn, obj);
+          if (obj.orderSn.length >= 10) allOrderPairs.push([obj.orderSn, obj]);
+        }
+        for (var j = 0; j < obj.extraSns.length; j++) {
+          byOrder.set(obj.extraSns[j], obj);
+          if (obj.extraSns[j].length >= 10) allOrderPairs.push([obj.extraSns[j], obj]);
+        }
+      }
+      // Preload sprite sheet images in background so every bag photo pops in 0ms!
+      (data.sp || []).forEach(function (sp) {
+        var im = new Image();
+        im.src = resolveImgUrl(sp.u);
+      });
+      document.getElementById("scanTitle").textContent = "📷 " + (data.t || "PACK SCANNER");
+      updateProgress();
+    }
+
+    function findOrderByCode(rawInput) {
+      if (!data) return { kind: "none" };
+      var raw = String(rawInput || "").trim().toUpperCase();
+      if (!raw) return { kind: "none" };
+      var compact = raw.replace(/\s+/g, "");
+
+      // 1. Direct #seq lookup (e.g. "#420" or 1..4 digit number when manually entered)
+      if (compact.charAt(0) === "#") {
+        var seqNum = String(parseInt(compact.slice(1), 10) || "");
+        if (bySeq.has(seqNum)) return { kind: "exact", order: bySeq.get(seqNum) };
+      }
+
+      // 2. Exact tracking or orderSn match
+      if (byTrack.has(compact)) return { kind: "exact", order: byTrack.get(compact) };
+      if (byOrder.has(compact)) return { kind: "exact", order: byOrder.get(compact) };
+
+      // 3. Noisy QR substring extraction (handles courier QR payloads like URLs / JSON / pipe-delimited sorting codes!)
+      for (var i = 0; i < allTrackPairs.length; i++) {
+        if (raw.indexOf(allTrackPairs[i][0]) !== -1) {
+          return { kind: "exact", order: allTrackPairs[i][1] };
+        }
+      }
+      for (var k = 0; k < allOrderPairs.length; k++) {
+        if (raw.indexOf(allOrderPairs[k][0]) !== -1) {
+          return { kind: "exact", order: allOrderPairs[k][1] };
+        }
+      }
+
+      // 4. Manual short input: exact #seq (1-4 digits) or last-4+ suffix match on tracking/orderSn
+      if (/^\d{1,4}$/.test(compact) && bySeq.has(String(parseInt(compact, 10)))) {
+        // Also check suffix matches for 4 digits so user can pick if needed
+        var sMatches = [];
+        if (compact.length === 4) {
+          for (var s = 0; s < allTrackPairs.length; s++) {
+            if (allTrackPairs[s][0].slice(-4) === compact) sMatches.push(allTrackPairs[s][1]);
+          }
+          if (sMatches.length === 1) return { kind: "exact", order: sMatches[0] };
+          if (sMatches.length > 1) return { kind: "multi", orders: sMatches };
+        }
+        return { kind: "exact", order: bySeq.get(String(parseInt(compact, 10))) };
+      }
+      if (compact.length >= 4 && compact.length <= 10) {
+        var hits = [];
+        var seenSeq = new Set();
+        for (var t = 0; t < allTrackPairs.length; t++) {
+          if (allTrackPairs[t][0].slice(-compact.length) === compact && !seenSeq.has(allTrackPairs[t][1].seq)) {
+            seenSeq.add(allTrackPairs[t][1].seq);
+            hits.push(allTrackPairs[t][1]);
+          }
+        }
+        for (var o = 0; o < allOrderPairs.length; o++) {
+          if (allOrderPairs[o][0].slice(-compact.length) === compact && !seenSeq.has(allOrderPairs[o][1].seq)) {
+            seenSeq.add(allOrderPairs[o][1].seq);
+            hits.push(allOrderPairs[o][1]);
+          }
+        }
+        if (hits.length === 1) return { kind: "exact", order: hits[0] };
+        if (hits.length > 1) return { kind: "multi", orders: hits };
+      }
+      return { kind: "none" };
+    }
+
+    function renderOrderResult(order, wasAlreadyPacked, prevTs) {
+      var host = document.getElementById("scanResult");
+      var totalPcs = 0;
+      for (var i = 0; i < order.items.length; i++) totalPcs += Math.max(1, Number(order.items[i][1] || 1));
+      var skuCnt = order.items.length;
+      var isSameMulti = skuCnt === 1 && totalPcs >= 2;
+      var isMultiSku = skuCnt >= 2;
+
+      var banCls = "ok";
+      var banMain = "✓ 1 PC ONLY · 1 PIRASO LANG";
+      var banSub = "Check color & photo below · Tingnan ang kulay at larawan";
+
+      if (wasAlreadyPacked) {
+        var agoSec = Math.max(1, Math.round((Date.now() - (prevTs || Date.now())) / 1000));
+        var agoTxt = agoSec < 60 ? agoSec + "s ago" : Math.round(agoSec / 60) + "m ago";
+        banCls = "dup";
+        banMain = "🚨 ALREADY PACKED! / NA-PACK NA ITO!";
+        banSub = "Scanned " + agoTxt + " · Do NOT double pack! / Huwag doblehin!";
+        playTone("err");
+        vib([160, 70, 160]);
+      } else if (isSameMulti) {
+        banCls = "same-multi";
+        banMain = "⚠ SAME BAG ×" + totalPcs + "! · PAREHONG BAG ×" + totalPcs + " PIRASO!";
+        banSub = "DO NOT PACK 1! / HUWAG 1 LANG! BILANGIN: " + totalPcs + " PIRASO!";
+        playTone("multi");
+        vib([80, 50, 120]);
+      } else if (isMultiSku) {
+        banCls = "multi-sku";
+        banMain = "⚠ MULTI-ITEM ×" + totalPcs + "! · MARAMING LAMAN (" + totalPcs + " PIRASO)";
+        banSub = "CHECK ALL " + skuCnt + " ITEMS! / TINGNAN LAHAT! HUWAG KULANG!";
+        playTone("multi");
+        vib([80, 50, 120]);
+      } else {
+        playTone("ok");
+        vib(40);
+      }
+
+      var seqPad = data && data.o.length >= 100 ? 3 : 2;
+      var seqTxt = "#" + String(order.seq).padStart(seqPad, "0");
+      var tkTail = order.tracking ? "..." + order.tracking.slice(-6) : (order.orderSn ? "..." + order.orderSn.slice(-6) : "");
+
+      var cardsHtml = "";
+      for (var idx = 0; idx < order.items.length; idx++) {
+        var pair = order.items[idx];
+        var sk = data.sk[pair[0]] || ["-", "1F", "ITEM", "", -1, 0];
+        var qty = Math.max(1, Number(pair[1] || 1));
+        var pCode = sk[0], shelf = sk[1], color = sk[2], csku = sk[3], spIdx = sk[4], tileIdx = sk[5];
+        var shCol = shelfColor(shelf);
+
+        var bgStyle = "";
+        if (spIdx >= 0 && data.sp && data.sp[spIdx]) {
+          var sp = data.sp[spIdx];
+          var spUrl = resolveImgUrl(sp.u);
+          var col = tileIdx % sp.c;
+          var row = Math.floor(tileIdx / sp.c);
+          var cx = col * sp.tw;
+          var cy = row * sp.th;
+          var bgW = ((sp.w / sp.tw) * 100).toFixed(4) + "%";
+          var bgH = ((sp.h / sp.th) * 100).toFixed(4) + "%";
+          var pX = sp.w > sp.tw ? ((cx / (sp.w - sp.tw)) * 100).toFixed(4) + "%" : "0%";
+          var pY = sp.h > sp.th ? ((cy / (sp.h - sp.th)) * 100).toFixed(4) + "%" : "0%";
+          bgStyle = "background-image:url(" + escH(spUrl) + ");background-size:" + bgW + " " + bgH + ";background-position:" + pX + " " + pY + ";";
+        }
+
+        cardsHtml += '<div class="scan-item-card' + (qty > 1 ? ' multi-qty' : '') + '" data-item-card="1">' +
+          '<div class="scan-item-head" style="background:' + shCol + '">' +
+            '<span class="p-pill">' + escH(pCode) + '</span>' +
+            '<span>' + escH(shelf) + '</span>' +
+            '<span class="q-pill">' + (qty > 1 ? qty + ' PCS!' : '×1') + '</span>' +
+          '</div>' +
+          '<div class="scan-photo-box" style="' + bgStyle + '">' +
+            (spIdx < 0 ? '<span style="color:#94a3b8;font-weight:900;font-size:16px">NO PHOTO</span>' : '') +
+            (qty > 1 ? '<div class="scan-qty-badge">×' + qty + '</div>' : '') +
+            '<div class="scan-check-ov"><span>✓ PACKED</span></div>' +
+          '</div>' +
+          '<div class="scan-item-foot">' +
+            '<div>' + escH(color || csku) + '</div>' +
+            '<div class="scan-item-csku">' + escH(csku) + '</div>' +
+          '</div>' +
+        '</div>';
+      }
+
+      host.innerHTML =
+        '<div class="scan-banner ' + banCls + '">' +
+          '<div class="b-main">' + escH(banMain) + '</div>' +
+          '<div class="b-sub">' + escH(banSub) + '</div>' +
+        '</div>' +
+        '<div class="scan-meta-strip">' +
+          '<span class="scan-seq-pill">' + escH(seqTxt) + '</span>' +
+          '<span>' + escH(order.courier) + ' · ' + escH(tkTail) + '</span>' +
+          '<span style="color:#fef08a">TOTAL ' + totalPcs + ' PCS</span>' +
+        '</div>' +
+        '<div class="scan-items-grid' + (skuCnt === 1 ? ' one' : '') + '">' + cardsHtml + '</div>';
+
+      // Tap any card to check off items in multi-SKU orders
+      host.querySelectorAll("[data-item-card]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          el.classList.toggle("checked");
+          vib(20);
+        });
+      });
+    }
+
+    function handleScanCode(rawCode, fromManual) {
+      var code = String(rawCode || "").trim();
+      if (!code || !data) return;
+      var now = Date.now();
+      // Anti-bounce: if camera stays on the exact same barcode for < 2.8s, ignore repeat frame
+      if (!fromManual && code === lastScannedCode && (now - lastScannedAt) < 2800) return;
+      lastScannedCode = code;
+      lastScannedAt = now;
+
+      var found = findOrderByCode(code);
+      if (found.kind === "exact") {
+        var ord = found.order;
+        var k = String(ord.seq);
+        var prevTs = packedMap[k];
+        var wasDup = !!prevTs;
+        if (!wasDup) {
+          packedMap[k] = now;
+          savePacked();
+          updateProgress();
+        }
+        renderOrderResult(ord, wasDup, prevTs);
+      } else if (found.kind === "multi") {
+        playTone("multi");
+        var host = document.getElementById("scanResult");
+        var html = '<div class="scan-banner err"><div class="b-main">Multiple matches for "' + escH(code) + '"</div><div class="b-sub">Tap the exact order below:</div></div><div class="scan-pick-list">';
+        found.orders.forEach(function (o) {
+          html += '<div class="scan-pick-row" data-pick-seq="' + o.seq + '"><span>#' + o.seq + ' · ' + escH(o.courier) + ' · ' + escH(o.tracking || o.orderSn) + '</span><span>' + o.items.length + ' SKU →</span></div>';
+        });
+        html += '</div>';
+        host.innerHTML = html;
+        host.querySelectorAll("[data-pick-seq]").forEach(function (el) {
+          el.addEventListener("click", function () {
+            handleScanCode("#" + el.getAttribute("data-pick-seq"), true);
+          });
+        });
+      } else {
+        playTone("err");
+        vib([120, 60, 120]);
+        document.getElementById("scanResult").innerHTML =
+          '<div class="scan-banner err">' +
+            '<div class="b-main">❌ NOT IN THIS BATCH</div>' +
+            '<div class="b-sub">WALA SA BATCH NA ITO · Scanned: ' + escH(code.slice(0, 48)) + '</div>' +
+          '</div>' +
+          '<div class="scan-idle"><p>Try scanning the <strong>TOP BARCODE</strong> or type the last 4 digits above.</p></div>';
+      }
+    }
+
+    // Camera scanner (Native Hardware BarcodeDetector first -> @zxing/library fallback for iOS Safari!)
+    async function startCameraScanner() {
+      var statusEl = document.getElementById("scanCamStatus");
+      var video = document.getElementById("scanVideo");
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusEl.textContent = "⚠ Use manual/USB box below (HTTPS required for camera)";
+        return;
+      }
+      try {
+        var stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        activeTrack = stream.getVideoTracks()[0] || null;
+        if (activeTrack && activeTrack.getCapabilities) {
+          var caps = activeTrack.getCapabilities();
+          if (caps && caps.torch) document.getElementById("scanTorchBtn").style.display = "inline-block";
+        }
+
+        // Engine 1: Native Android Chrome ML Kit BarcodeDetector (ultra-fast 1D + 2D!)
+        if (typeof window.BarcodeDetector !== "undefined") {
+          var supported = [];
+          try { supported = await window.BarcodeDetector.getSupportedFormats(); } catch (e) {}
+          var wanted = ["code_128", "code_39", "ean_13", "qr_code", "itf", "codabar"].filter(function (f) {
+            return !supported.length || supported.indexOf(f) !== -1;
+          });
+          var detector = new window.BarcodeDetector({ formats: wanted.length ? wanted : ["code_128", "qr_code"] });
+          statusEl.textContent = "🟢 Live Scan ON (Barcode + QR)";
+          var lastTick = 0;
+          var loop = async function (ts) {
+            if (!camPaused && video.readyState >= 2 && (ts - lastTick) >= 75) {
+              lastTick = ts;
+              try {
+                var hits = await detector.detect(video);
+                if (hits && hits.length > 0 && hits[0].rawValue) {
+                  handleScanCode(hits[0].rawValue, false);
+                }
+              } catch (e) {}
+            }
+            requestAnimationFrame(loop);
+          };
+          requestAnimationFrame(loop);
+          return;
+        }
+
+        // Engine 2: Dynamic ZXing fallback for iOS Safari / browsers without native BarcodeDetector
+        statusEl.textContent = "⏳ Loading iOS scanner engine...";
+        var loadScript = function (src) {
+          return new Promise(function (res, rej) {
+            var s = document.createElement("script");
+            s.src = src; s.onload = res; s.onerror = rej;
+            document.head.appendChild(s);
+          });
+        };
+        try {
+          await loadScript("https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js");
+        } catch (e1) {
+          await loadScript("https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js");
+        }
+        if (window.ZXing && window.ZXing.BrowserMultiFormatReader) {
+          var reader = new window.ZXing.BrowserMultiFormatReader();
+          statusEl.textContent = "🟢 Live Scan ON (Barcode + QR)";
+          reader.decodeFromVideoElementContinuously(video, function (result) {
+            if (!camPaused && result && result.getText) {
+              handleScanCode(result.getText(), false);
+            }
+          });
+        } else {
+          statusEl.textContent = "⚠ Scanner engine unavailable · Type last 4 digits below";
+        }
+      } catch (err) {
+        statusEl.textContent = "⚠ Camera blocked — tap lock icon to Allow Camera, or type below";
+      }
+    }
+
+    // UI Controls
+    document.getElementById("scanSoundBtn").addEventListener("click", function () {
+      soundOn = !soundOn;
+      this.textContent = soundOn ? "🔊" : "🔇";
+      this.classList.toggle("on", soundOn);
+      if (soundOn) playTone("ok");
+    });
+    document.getElementById("scanPauseBtn").addEventListener("click", function () {
+      camPaused = !camPaused;
+      document.getElementById("scanCamWrap").classList.toggle("paused", camPaused);
+      this.textContent = camPaused ? "▶ Resume" : "⏸ Pause";
+      this.classList.toggle("warn", camPaused);
+    });
+    document.getElementById("scanTorchBtn").addEventListener("click", async function () {
+      if (!activeTrack) return;
+      torchOn = !torchOn;
+      try {
+        await activeTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+        this.classList.toggle("warn", torchOn);
+      } catch (e) {}
+    });
+
+    var manualIn = document.getElementById("scanManualInput");
+    function submitManual() {
+      var v = manualIn.value.trim();
+      if (!v) return;
+      handleScanCode(v, true);
+      manualIn.value = "";
+      manualIn.focus();
+    }
+    document.getElementById("scanManualGo").addEventListener("click", submitManual);
+    manualIn.addEventListener("keydown", function (e) { if (e.key === "Enter") submitManual(); });
+
+    function renderModalList() {
+      if (!data) return;
+      var body = document.getElementById("scanModalBody");
+      var rows = data.o.filter(function (r) {
+        var done = !!packedMap[String(r[0])];
+        return modalTab === "done" ? done : !done;
+      });
+      document.getElementById("scanTabRemain").classList.toggle("on", modalTab === "remain");
+      document.getElementById("scanTabDone").classList.toggle("on", modalTab === "done");
+      document.getElementById("scanModalTitle").textContent = (modalTab === "done" ? "Packed" : "Unpacked") + " (" + rows.length + ")";
+      body.innerHTML = rows.slice(0, 120).map(function (r) {
+        var tot = (r[5] || []).reduce(function (s, p) { return s + (p[1] || 1); }, 0);
+        return '<div class="scan-pick-row" data-mseq="' + r[0] + '"><span>#' + r[0] + ' · ' + escH(r[1]) + ' · ' + escH((r[2] || r[3] || "").slice(-6)) + '</span><span style="color:#fef08a">×' + tot + ' →</span></div>';
+      }).join("") || '<div style="text-align:center;padding:18px;color:#94a3b8">Empty</div>';
+      body.querySelectorAll("[data-mseq]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          document.getElementById("scanModal").classList.remove("open");
+          handleScanCode("#" + el.getAttribute("data-mseq"), true);
+        });
+      });
+    }
+    document.getElementById("scanListBtn").addEventListener("click", function () {
+      renderModalList();
+      document.getElementById("scanModal").classList.add("open");
+    });
+    document.getElementById("scanModalClose").addEventListener("click", function () {
+      document.getElementById("scanModal").classList.remove("open");
+    });
+    document.getElementById("scanTabRemain").addEventListener("click", function () { modalTab = "remain"; renderModalList(); });
+    document.getElementById("scanTabDone").addEventListener("click", function () { modalTab = "done"; renderModalList(); });
+    document.getElementById("scanResetBtn").addEventListener("click", function () {
+      if (!confirm("Reset all packed scan records for this batch?")) return;
+      packedMap = {};
+      savePacked();
+      updateProgress();
+      renderModalList();
+    });
+
+    // Load batch manifest JSON from pastes.dev (or session cache / local preview)
+    (async function loadManifest() {
+      var statEl = document.getElementById("scanStat");
+      try {
+        var json = null;
+        if (key === "local") {
+          var locRaw = localStorage.getItem("xm_packscan_local_preview_v1");
+          if (locRaw) json = JSON.parse(locRaw);
+        } else {
+          var cacheKey = "xm_packscan_cache_" + key;
+          var cached = sessionStorage.getItem(cacheKey);
+          if (cached) {
+            json = JSON.parse(cached);
+          } else {
+            statEl.textContent = "⏳ Downloading batch data...";
+            var resp = await fetch("https://api.pastes.dev/" + encodeURIComponent(key));
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            json = await resp.json();
+            try { sessionStorage.setItem(cacheKey, JSON.stringify(json)); } catch (e) {}
+          }
+        }
+        if (!json || !Array.isArray(json.o)) throw new Error("Invalid batch manifest");
+        indexBatch(json);
+        startCameraScanner();
+      } catch (err) {
+        statEl.textContent = "❌ Failed to load batch";
+        document.getElementById("scanResult").innerHTML =
+          '<div class="scan-banner err"><div class="b-main">Failed to load batch data</div><div class="b-sub">' + escH(err.message || err) + '</div></div>';
+      }
+    })();
+  }
+
   var params = parseParams();
   var statusBox = document.getElementById("statusBox");
   var topbar = document.getElementById("topbar");
@@ -348,7 +1082,7 @@
   while (qtys.length < N) qtys.push(1);
   var totalPcs = qtys.reduce(function (a, b) { return a + b; }, 0);
 
-  var storeKey = "xm_mpick_v1_" + params.i;
+  var storeKey = "xm_mpick_v1_" + params.i + "_" + gridTopY;
   var doneSet = new Set();
   try {
     var saved = JSON.parse(localStorage.getItem(storeKey) || "[]");
