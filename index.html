@@ -3,7 +3,13 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes" />
-<title>Interactive Picking List</title>
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="PackScan" />
+<meta name="theme-color" content="#0f172a" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Crect x='10' y='14' width='44' height='36' rx='6' fill='none' stroke='%2322c55e' stroke-width='4'/%3E%3Crect x='16' y='21' width='4' height='22' fill='%23f8fafc'/%3E%3Crect x='23' y='21' width='2' height='22' fill='%23f8fafc'/%3E%3Crect x='28' y='21' width='5' height='22' fill='%23f8fafc'/%3E%3Crect x='36' y='21' width='3' height='22' fill='%23f8fafc'/%3E%3Crect x='42' y='21' width='6' height='22' fill='%23f8fafc'/%3E%3Crect x='12' y='31' width='40' height='3' fill='%23ef4444'/%3E%3C/svg%3E" />
+<title>PackScan · Interactive Picking</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -354,6 +360,18 @@
     max-width: 560px; margin: 0 auto; background: #1e293b; border-radius: 14px;
     padding: 12px; border: 1px solid #334155;
   }
+  .scan-live-toast {
+    display: none; background: #065f46; color: #ecfdf5; border-bottom: 1px solid #10b981;
+    padding: 6px 10px; font-size: 12px; font-weight: 800; text-align: center;
+  }
+  .scan-live-toast.show { display: block; }
+  .scan-batch-chips {
+    display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px;
+  }
+  .scan-batch-chip {
+    background: #0f172a; border: 1px solid #334155; color: #cbd5e1;
+    border-radius: 999px; padding: 3px 9px; font-size: 11px; font-weight: 800;
+  }
 </style>
 </head>
 <body>
@@ -365,12 +383,14 @@
           <div class="scan-stat" id="scanStat">Loading batch...</div>
         </div>
         <div class="scan-btns">
+          <button class="sbtn" id="scanSyncBtn" type="button" style="display:none" title="Sync latest batches">🔄</button>
           <button class="sbtn on" id="scanSoundBtn" type="button">🔊</button>
           <button class="sbtn" id="scanListBtn" type="button">📋 List</button>
         </div>
       </div>
       <div class="prog-track" style="margin:6px 0 0"><div class="prog-fill" id="scanProgFill"></div></div>
     </div>
+    <div class="scan-live-toast" id="scanLiveToast"></div>
 
     <div class="scan-cam-wrap" id="scanCamWrap">
       <video id="scanVideo" playsinline muted autoplay></video>
@@ -404,10 +424,12 @@
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
           <strong style="font-size:15px" id="scanModalTitle">Batch Orders</strong>
           <div style="display:flex;gap:6px">
+            <button class="sbtn" id="scanClearCacheBtn" type="button" style="display:none;color:#fca5a5;border-color:#7f1d1d">🗑 Clear Cache</button>
             <button class="sbtn warn" id="scanResetBtn" type="button">↺ Reset</button>
             <button class="sbtn on" id="scanModalClose" type="button">✕ Close</button>
           </div>
         </div>
+        <div id="scanModalBatches" class="scan-batch-chips" style="display:none"></div>
         <div style="display:flex;gap:6px;margin-bottom:8px">
           <button class="sbtn on" id="scanTabRemain" type="button">Unpacked</button>
           <button class="sbtn" id="scanTabDone" type="button">Packed</button>
@@ -530,39 +552,83 @@
     return "https://pomf2.lain.la/f/" + code;
   }
 
-  /* ==================== PACKSCAN CONTINUOUS BARCODE/QR MODE (#scan;<key>) ==================== */
+  /* ==================== PACKSCAN CONTINUOUS BARCODE/QR MODE (#live;<channel> & #scan;<key>) ==================== */
+  var LAST_LIVE_CHANNEL_KEY = "xm_packscan_last_channel_v1";
   var rawHash = (location.hash && location.hash.length > 1)
     ? location.hash.slice(1)
     : (location.search && location.search.length > 1 ? location.search.slice(1) : "");
 
+  if (rawHash.indexOf("live;") === 0) {
+    var chId = String(rawHash.slice(5) || "").split(";")[0].trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    if (chId) {
+      try { localStorage.setItem(LAST_LIVE_CHANNEL_KEY, chId); } catch (e) {}
+      initPackScanMode({ mode: "live", channelId: chId });
+      return;
+    }
+  }
+
   if (rawHash.indexOf("scan;") === 0) {
-    initPackScanMode(rawHash.slice(5));
+    initPackScanMode({ mode: "single", key: rawHash.slice(5) });
     return;
   }
 
-  function initPackScanMode(scanKey) {
+  // If opened from Home Screen icon with no hash (some mobile browsers strip #hash), auto-resume saved live channel!
+  if (!rawHash) {
+    var savedLiveCh = "";
+    try { savedLiveCh = String(localStorage.getItem(LAST_LIVE_CHANNEL_KEY) || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, ""); } catch (e) {}
+    if (savedLiveCh && savedLiveCh.length >= 6) {
+      initPackScanMode({ mode: "live", channelId: savedLiveCh });
+      return;
+    }
+  }
+
+  function initPackScanMode(cfg) {
     document.getElementById("statusBox").style.display = "none";
     document.getElementById("scanApp").classList.add("active");
     document.title = "PackScan · Waybill Verifier";
 
-    var key = String(scanKey || "").split(";")[0].trim();
-    var storeKey = "xm_packscan_v1_" + key;
+    var isLive = !!(cfg && cfg.mode === "live");
+    var channelId = isLive ? String(cfg.channelId || "").trim() : "";
+    var key = isLive ? "" : String((cfg && cfg.key) || "").split(";")[0].trim();
+    var storeKey = isLive ? ("xm_packscan_packed_live_v1_" + channelId) : ("xm_packscan_v1_" + key);
+    var liveCacheKey = isLive ? ("xm_packscan_batches_v1_" + channelId) : "";
     var soundOn = true;
     var camPaused = false;
     var torchOn = false;
     var activeTrack = null;
-    var packedMap = {}; // seq -> timestamp
+    var cameraStarted = false;
+    var packedMap = {}; // packedKey -> timestamp
     try { packedMap = JSON.parse(localStorage.getItem(storeKey) || "{}") || {}; } catch (e) { packedMap = {}; }
+
+    var liveBatches = []; // [{ k, t, ts, data }] ordered oldest -> newest
+    var liveSeenKeys = new Set();
+    var liveSyncInFlight = false;
+    var liveEventSource = null;
+    var liveToastTimer = null;
 
     var data = null;
     var byTrack = new Map();
     var byOrder = new Map();
-    var bySeq = new Map();
+    var bySeq = new Map(); // seqStr -> Array<orderObj>
     var allTrackPairs = []; // [UPPER_TRACK, orderObj] for noisy QR substring extraction
     var allOrderPairs = []; // [ORDER_SN, orderObj]
     var lastScannedCode = "";
     var lastScannedAt = 0;
     var modalTab = "remain";
+
+    if (isLive) {
+      document.getElementById("scanSyncBtn").style.display = "inline-block";
+      document.getElementById("scanClearCacheBtn").style.display = "inline-block";
+    }
+
+    function showLiveToast(msg, ms) {
+      var el = document.getElementById("scanLiveToast");
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add("show");
+      if (liveToastTimer) clearTimeout(liveToastTimer);
+      liveToastTimer = setTimeout(function () { el.classList.remove("show"); }, ms || 3800);
+    }
 
     // Crisp Web Audio synthesized sounds (zero audio files needed!)
     var audioCtx = null;
@@ -617,12 +683,93 @@
       try { localStorage.setItem(storeKey, JSON.stringify(packedMap)); } catch (e) {}
     }
 
+    function getOrderPackedKey(obj) {
+      if (!isLive) return String(obj.seq);
+      return obj.tracking || obj.orderSn || ((obj.batchKey || "b") + "#" + obj.seq);
+    }
+
+    function saveLiveCache() {
+      if (!isLive || !liveCacheKey) return;
+      var cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+      liveBatches = liveBatches.filter(function (b) { return b && b.k && b.data && (!b.ts || b.ts >= cutoff); });
+      if (liveBatches.length > 20) liveBatches = liveBatches.slice(liveBatches.length - 20);
+      while (liveBatches.length > 0) {
+        try {
+          localStorage.setItem(liveCacheKey, JSON.stringify(liveBatches));
+          break;
+        } catch (e) {
+          // QuotaExceeded: drop oldest batch and retry
+          liveBatches.shift();
+        }
+      }
+    }
+
+    function buildMergedLiveManifest() {
+      var spAll = [];
+      var skAll = [];
+      var dedupMap = new Map(); // stableOrderKey -> row
+      var orderSeq = [];
+
+      for (var bi = 0; bi < liveBatches.length; bi++) {
+        var b = liveBatches[bi];
+        var m = b.data;
+        if (!m || !Array.isArray(m.o)) continue;
+        var spOff = spAll.length;
+        var skOff = skAll.length;
+        var bSp = Array.isArray(m.sp) ? m.sp : [];
+        var bSk = Array.isArray(m.sk) ? m.sk : [];
+        for (var si = 0; si < bSp.length; si++) spAll.push(bSp[si]);
+        for (var ki = 0; ki < bSk.length; ki++) {
+          var skRow = bSk[ki];
+          skAll.push([
+            skRow[0], skRow[1], skRow[2], skRow[3],
+            skRow[4] >= 0 ? (skRow[4] + spOff) : -1,
+            skRow[5] || 0
+          ]);
+        }
+        var bTitle = b.t || m.t || "";
+        for (var oi = 0; oi < m.o.length; oi++) {
+          var r = m.o[oi];
+          var remappedItems = (r[5] || []).map(function (p) { return [Number(p[0] || 0) + skOff, p[1] || 1]; });
+          var tk = String(r[2] || "").trim().toUpperCase();
+          var sn = String(r[3] || "").trim().toUpperCase();
+          var stableId = tk || sn || (b.k + "#" + r[0]);
+          var mergedRow = [r[0], r[1] || "", tk, sn, r[4] || "", remappedItems, bTitle, b.k];
+          if (!dedupMap.has(stableId)) orderSeq.push(stableId);
+          dedupMap.set(stableId, mergedRow); // newest batch wins!
+        }
+      }
+
+      var mergedOrders = [];
+      for (var i = 0; i < orderSeq.length; i++) {
+        var row = dedupMap.get(orderSeq[i]);
+        if (row) mergedOrders.push(row);
+      }
+      var titleTxt = liveBatches.length > 0
+        ? ("LIVE · " + liveBatches.length + (liveBatches.length === 1 ? " BATCH" : " BATCHES") + " · " + mergedOrders.length + "P")
+        : "LIVE SCANNER · WAITING FOR PC";
+      return {
+        v: 1,
+        t: titleTxt,
+        sp: spAll,
+        sk: skAll,
+        o: mergedOrders
+      };
+    }
+
     function updateProgress() {
       if (!data) return;
       var total = data.o.length;
+      if (isLive && total === 0) {
+        document.getElementById("scanStat").textContent = "🟢 Connected · Waiting for PC to print/sync...";
+        document.getElementById("scanProgFill").style.width = "0%";
+        return;
+      }
       var done = 0;
       for (var i = 0; i < total; i++) {
-        if (packedMap[String(data.o[i][0])]) done++;
+        var row = data.o[i];
+        var pk = isLive ? (String(row[2] || "").trim().toUpperCase() || String(row[3] || "").trim().toUpperCase() || ((row[7] || "b") + "#" + row[0])) : String(row[0]);
+        if (packedMap[pk]) done++;
       }
       var pct = total > 0 ? Math.round((done / total) * 100) : 0;
       document.getElementById("scanStat").textContent = "PACKED: " + done + " / " + total + " (" + pct + "%) · LEFT " + (total - done);
@@ -641,9 +788,14 @@
           tracking: String(row[2] || "").trim().toUpperCase(),
           orderSn: String(row[3] || "").trim().toUpperCase(),
           extraSns: row[4] ? String(row[4]).split(",").map(function (s) { return s.trim().toUpperCase(); }).filter(Boolean) : [],
-          items: row[5] || []
+          items: row[5] || [],
+          batchTitle: row[6] || "",
+          batchKey: row[7] || ""
         };
-        bySeq.set(String(obj.seq), obj);
+        obj.packedKey = getOrderPackedKey(obj);
+        var seqKey = String(obj.seq);
+        if (!bySeq.has(seqKey)) bySeq.set(seqKey, []);
+        bySeq.get(seqKey).push(obj);
         if (obj.tracking) {
           byTrack.set(obj.tracking, obj);
           if (obj.tracking.length >= 8) allTrackPairs.push([obj.tracking, obj]);
@@ -658,9 +810,13 @@
         }
       }
       // Preload sprite sheet images in background so every bag photo pops in 0ms!
+      var preloaded = new Set();
       (data.sp || []).forEach(function (sp) {
+        var u = resolveImgUrl(sp.u);
+        if (!u || preloaded.has(u)) return;
+        preloaded.add(u);
         var im = new Image();
-        im.src = resolveImgUrl(sp.u);
+        im.src = u;
       });
       document.getElementById("scanTitle").textContent = "📷 " + (data.t || "PACK SCANNER");
       updateProgress();
@@ -672,31 +828,36 @@
       if (!raw) return { kind: "none" };
       var compact = raw.replace(/\s+/g, "");
 
-      // 1. Direct #seq lookup (e.g. "#420" or 1..4 digit number when manually entered)
+      // 1. Direct #seq lookup (e.g. "#420")
       if (compact.charAt(0) === "#") {
         var seqNum = String(parseInt(compact.slice(1), 10) || "");
-        if (bySeq.has(seqNum)) return { kind: "exact", order: bySeq.get(seqNum) };
+        if (bySeq.has(seqNum)) {
+          var list = bySeq.get(seqNum);
+          if (list.length === 1) return { kind: "exact", order: list[0] };
+          if (list.length > 1) return { kind: "multi", orders: list };
+        }
       }
 
       // 2. Exact tracking or orderSn match
       if (byTrack.has(compact)) return { kind: "exact", order: byTrack.get(compact) };
       if (byOrder.has(compact)) return { kind: "exact", order: byOrder.get(compact) };
 
-      // 3. Noisy QR substring extraction (handles courier QR payloads like URLs / JSON / pipe-delimited sorting codes!)
+      // 3. Bidirectional substring/prefix matching
       for (var i = 0; i < allTrackPairs.length; i++) {
-        if (raw.indexOf(allTrackPairs[i][0]) !== -1) {
+        var stTk = allTrackPairs[i][0];
+        if (raw.indexOf(stTk) !== -1 || (compact.length >= 11 && stTk.indexOf(compact) === 0)) {
           return { kind: "exact", order: allTrackPairs[i][1] };
         }
       }
       for (var k = 0; k < allOrderPairs.length; k++) {
-        if (raw.indexOf(allOrderPairs[k][0]) !== -1) {
+        var stOn = allOrderPairs[k][0];
+        if (raw.indexOf(stOn) !== -1 || (compact.length >= 12 && stOn.indexOf(compact) === 0)) {
           return { kind: "exact", order: allOrderPairs[k][1] };
         }
       }
 
       // 4. Manual short input: exact #seq (1-4 digits) or last-4+ suffix match on tracking/orderSn
       if (/^\d{1,4}$/.test(compact) && bySeq.has(String(parseInt(compact, 10)))) {
-        // Also check suffix matches for 4 digits so user can pick if needed
         var sMatches = [];
         if (compact.length === 4) {
           for (var s = 0; s < allTrackPairs.length; s++) {
@@ -705,21 +866,25 @@
           if (sMatches.length === 1) return { kind: "exact", order: sMatches[0] };
           if (sMatches.length > 1) return { kind: "multi", orders: sMatches };
         }
-        return { kind: "exact", order: bySeq.get(String(parseInt(compact, 10))) };
+        var seqHits = bySeq.get(String(parseInt(compact, 10)));
+        if (seqHits.length === 1) return { kind: "exact", order: seqHits[0] };
+        if (seqHits.length > 1) return { kind: "multi", orders: seqHits };
       }
       if (compact.length >= 4 && compact.length <= 10) {
         var hits = [];
-        var seenSeq = new Set();
+        var seenPk = new Set();
         for (var t = 0; t < allTrackPairs.length; t++) {
-          if (allTrackPairs[t][0].slice(-compact.length) === compact && !seenSeq.has(allTrackPairs[t][1].seq)) {
-            seenSeq.add(allTrackPairs[t][1].seq);
-            hits.push(allTrackPairs[t][1]);
+          var o1 = allTrackPairs[t][1];
+          if (allTrackPairs[t][0].slice(-compact.length) === compact && !seenPk.has(o1.packedKey)) {
+            seenPk.add(o1.packedKey);
+            hits.push(o1);
           }
         }
         for (var o = 0; o < allOrderPairs.length; o++) {
-          if (allOrderPairs[o][0].slice(-compact.length) === compact && !seenSeq.has(allOrderPairs[o][1].seq)) {
-            seenSeq.add(allOrderPairs[o][1].seq);
-            hits.push(allOrderPairs[o][1]);
+          var o2 = allOrderPairs[o][1];
+          if (allOrderPairs[o][0].slice(-compact.length) === compact && !seenPk.has(o2.packedKey)) {
+            seenPk.add(o2.packedKey);
+            hits.push(o2);
           }
         }
         if (hits.length === 1) return { kind: "exact", order: hits[0] };
@@ -817,7 +982,7 @@
         '</div>' +
         '<div class="scan-meta-strip">' +
           '<span class="scan-seq-pill">' + escH(seqTxt) + '</span>' +
-          '<span>' + escH(order.courier) + ' · ' + escH(tkTail) + '</span>' +
+          '<span>' + escH(order.courier) + ' · ' + escH(tkTail) + (order.batchTitle ? ' · <span style="color:#94a3b8;font-size:11.5px">' + escH(order.batchTitle) + '</span>' : '') + '</span>' +
           '<span style="color:#fef08a">TOTAL ' + totalPcs + ' PCS</span>' +
         '</div>' +
         '<div class="scan-items-grid' + (skuCnt === 1 ? ' one' : '') + '">' + cardsHtml + '</div>';
@@ -843,7 +1008,7 @@
       var found = findOrderByCode(code);
       if (found.kind === "exact") {
         var ord = found.order;
-        var k = String(ord.seq);
+        var k = ord.packedKey || String(ord.seq);
         var prevTs = packedMap[k];
         var wasDup = !!prevTs;
         if (!wasDup) {
@@ -856,30 +1021,36 @@
         playTone("multi");
         var host = document.getElementById("scanResult");
         var html = '<div class="scan-banner err"><div class="b-main">Multiple matches for "' + escH(code) + '"</div><div class="b-sub">Tap the exact order below:</div></div><div class="scan-pick-list">';
-        found.orders.forEach(function (o) {
-          html += '<div class="scan-pick-row" data-pick-seq="' + o.seq + '"><span>#' + o.seq + ' · ' + escH(o.courier) + ' · ' + escH(o.tracking || o.orderSn) + '</span><span>' + o.items.length + ' SKU →</span></div>';
+        found.orders.forEach(function (o, oi) {
+          var pickCode = o.tracking || o.orderSn || ("#" + o.seq);
+          html += '<div class="scan-pick-row" data-pick-code="' + escH(pickCode) + '"><span>#' + o.seq + ' · ' + escH(o.courier) + ' · ' + escH(o.tracking || o.orderSn) + (o.batchTitle ? ' <span style="color:#94a3b8;font-size:11px">(' + escH(o.batchTitle) + ')</span>' : '') + '</span><span>' + o.items.length + ' SKU →</span></div>';
         });
         html += '</div>';
         host.innerHTML = html;
-        host.querySelectorAll("[data-pick-seq]").forEach(function (el) {
+        host.querySelectorAll("[data-pick-code]").forEach(function (el) {
           el.addEventListener("click", function () {
-            handleScanCode("#" + el.getAttribute("data-pick-seq"), true);
+            handleScanCode(el.getAttribute("data-pick-code"), true);
           });
         });
       } else {
         playTone("err");
         vib([120, 60, 120]);
+        var hintMsg = isLive
+          ? '<p>Loaded pool: <strong>' + escH(data.t || "") + '</strong></p><p>If this batch was just printed on PC, tap <strong>🔄</strong> above to pull the latest batch immediately.</p>'
+          : '<p>Loaded batch: <strong>' + escH(data.t || "") + ' (' + (data.o ? data.o.length : 0) + ' orders)</strong></p><p>Make sure this parcel belongs to the currently loaded batch, or tap <strong>📋 List</strong> above to check which orders are in this batch.</p>';
         document.getElementById("scanResult").innerHTML =
           '<div class="scan-banner err">' +
             '<div class="b-main">❌ NOT IN THIS BATCH</div>' +
             '<div class="b-sub">WALA SA BATCH NA ITO · Scanned: ' + escH(code.slice(0, 48)) + '</div>' +
           '</div>' +
-          '<div class="scan-idle"><p>Try scanning the <strong>TOP BARCODE</strong> or type the last 4 digits above.</p></div>';
+          '<div class="scan-idle">' + hintMsg + '</div>';
       }
     }
 
     // Camera scanner (Native Hardware BarcodeDetector first -> @zxing/library fallback for iOS Safari!)
     async function startCameraScanner() {
+      if (cameraStarted) return;
+      cameraStarted = true;
       var statusEl = document.getElementById("scanCamStatus");
       var video = document.getElementById("scanVideo");
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -990,9 +1161,21 @@
 
     function renderModalList() {
       if (!data) return;
+      var bBox = document.getElementById("scanModalBatches");
+      if (isLive && bBox) {
+        if (liveBatches.length > 0) {
+          bBox.style.display = "flex";
+          bBox.innerHTML = liveBatches.slice().reverse().map(function (b) {
+            return '<span class="scan-batch-chip">📦 ' + escH(b.t || b.k) + '</span>';
+          }).join("");
+        } else {
+          bBox.style.display = "none";
+        }
+      }
       var body = document.getElementById("scanModalBody");
       var rows = data.o.filter(function (r) {
-        var done = !!packedMap[String(r[0])];
+        var pk = isLive ? (String(r[2] || "").trim().toUpperCase() || String(r[3] || "").trim().toUpperCase() || ((r[7] || "b") + "#" + r[0])) : String(r[0]);
+        var done = !!packedMap[pk];
         return modalTab === "done" ? done : !done;
       });
       document.getElementById("scanTabRemain").classList.toggle("on", modalTab === "remain");
@@ -1000,12 +1183,13 @@
       document.getElementById("scanModalTitle").textContent = (modalTab === "done" ? "Packed" : "Unpacked") + " (" + rows.length + ")";
       body.innerHTML = rows.slice(0, 120).map(function (r) {
         var tot = (r[5] || []).reduce(function (s, p) { return s + (p[1] || 1); }, 0);
-        return '<div class="scan-pick-row" data-mseq="' + r[0] + '"><span>#' + r[0] + ' · ' + escH(r[1]) + ' · ' + escH((r[2] || r[3] || "").slice(-6)) + '</span><span style="color:#fef08a">×' + tot + ' →</span></div>';
+        var pickVal = (r[2] || r[3] || ("#" + r[0]));
+        return '<div class="scan-pick-row" data-mpick="' + escH(pickVal) + '"><span>#' + r[0] + ' · ' + escH(r[1]) + ' · ' + escH((r[2] || r[3] || "").slice(-6)) + '</span><span style="color:#fef08a">×' + tot + ' →</span></div>';
       }).join("") || '<div style="text-align:center;padding:18px;color:#94a3b8">Empty</div>';
-      body.querySelectorAll("[data-mseq]").forEach(function (el) {
+      body.querySelectorAll("[data-mpick]").forEach(function (el) {
         el.addEventListener("click", function () {
           document.getElementById("scanModal").classList.remove("open");
-          handleScanCode("#" + el.getAttribute("data-mseq"), true);
+          handleScanCode(el.getAttribute("data-mpick"), true);
         });
       });
     }
@@ -1019,16 +1203,167 @@
     document.getElementById("scanTabRemain").addEventListener("click", function () { modalTab = "remain"; renderModalList(); });
     document.getElementById("scanTabDone").addEventListener("click", function () { modalTab = "done"; renderModalList(); });
     document.getElementById("scanResetBtn").addEventListener("click", function () {
-      if (!confirm("Reset all packed scan records for this batch?")) return;
+      if (!confirm("Reset all packed scan records?")) return;
       packedMap = {};
       savePacked();
       updateProgress();
       renderModalList();
     });
+    document.getElementById("scanClearCacheBtn").addEventListener("click", function () {
+      if (!isLive) return;
+      if (!confirm("Clear cached old batches on this phone and re-sync latest batches from PC?")) return;
+      liveBatches = [];
+      liveSeenKeys.clear();
+      try { localStorage.removeItem(liveCacheKey); } catch (e) {}
+      indexBatch(buildMergedLiveManifest());
+      renderModalList();
+      syncFromLiveChannel(false);
+    });
 
-    // Load batch manifest JSON from pastes.dev (or session cache / local preview)
-    (async function loadManifest() {
+    async function fetchAndMergePasteKeys(entries, isSilent) {
+      var newlyAdded = [];
+      for (var i = 0; i < entries.length; i++) {
+        var e = entries[i];
+        if (!e || !e.k || liveSeenKeys.has(e.k)) continue;
+        liveSeenKeys.add(e.k);
+        try {
+          var resp = await fetch("https://api.pastes.dev/" + encodeURIComponent(e.k));
+          if (!resp.ok) { liveSeenKeys.delete(e.k); continue; }
+          var json = await resp.json();
+          if (json && Array.isArray(json.o)) {
+            liveBatches.push({
+              k: e.k,
+              t: e.t || json.t || "",
+              ts: e.ts || Date.now(),
+              data: json
+            });
+            newlyAdded.push({ k: e.k, t: e.t || json.t || "", n: json.o.length });
+          }
+        } catch (err) {
+          liveSeenKeys.delete(e.k);
+        }
+      }
+      if (newlyAdded.length > 0) {
+        saveLiveCache();
+        indexBatch(buildMergedLiveManifest());
+        var addedP = newlyAdded.reduce(function (s, x) { return s + x.n; }, 0);
+        var lastT = newlyAdded[newlyAdded.length - 1].t;
+        showLiveToast("📡 Synced +" + addedP + " orders" + (lastT ? " (" + lastT + ")" : ""), 4200);
+        if (document.getElementById("scanModal").classList.contains("open")) renderModalList();
+      } else if (!isSilent) {
+        showLiveToast("✓ Up to date · " + (data ? data.o.length : 0) + " orders ready", 2200);
+      }
+      return newlyAdded.length;
+    }
+
+    function parseNtfyMessagePayload(rawMsg) {
+      try {
+        var p = JSON.parse(rawMsg);
+        if (p && p.k) return { k: String(p.k).trim(), t: String(p.t || ""), ts: Number(p.ts || Date.now()) };
+      } catch (e) {}
+      return null;
+    }
+
+    async function syncFromLiveChannel(isSilent) {
+      if (!isLive || !channelId || liveSyncInFlight) return 0;
+      liveSyncInFlight = true;
+      var syncBtn = document.getElementById("scanSyncBtn");
+      if (syncBtn) syncBtn.textContent = "⏳";
+      try {
+        var url = "https://ntfy.sh/" + encodeURIComponent(channelId) + "/json?poll=1&since=all&_t=" + Date.now();
+        var resp = await fetch(url);
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        var txt = await resp.text();
+        var entries = [];
+        txt.split(/\r?\n/).forEach(function (line) {
+          var s = line.trim();
+          if (!s) return;
+          try {
+            var ev = JSON.parse(s);
+            if (ev && ev.event === "message" && ev.message) {
+              var parsed = parseNtfyMessagePayload(ev.message);
+              if (parsed) {
+                if (!parsed.ts && ev.time) parsed.ts = ev.time * 1000;
+                entries.push(parsed);
+              }
+            }
+          } catch (e) {}
+        });
+        return await fetchAndMergePasteKeys(entries, isSilent);
+      } catch (err) {
+        if (!isSilent) showLiveToast("⚠ Sync check failed: " + (err.message || err), 3200);
+        return 0;
+      } finally {
+        liveSyncInFlight = false;
+        if (syncBtn) {
+          syncBtn.textContent = "🔄";
+          syncBtn.classList.add("on");
+        }
+      }
+    }
+
+    function connectLiveStream() {
+      if (!isLive || !channelId || typeof EventSource === "undefined") return;
+      try {
+        if (liveEventSource) { try { liveEventSource.close(); } catch (e) {} }
+        liveEventSource = new EventSource("https://ntfy.sh/" + encodeURIComponent(channelId) + "/sse");
+        liveEventSource.addEventListener("message", function (ev) {
+          try {
+            var obj = JSON.parse(ev.data);
+            if (obj && obj.event === "message" && obj.message) {
+              var parsed = parseNtfyMessagePayload(obj.message);
+              if (parsed && !liveSeenKeys.has(parsed.k)) {
+                fetchAndMergePasteKeys([parsed], true);
+              }
+            }
+          } catch (e) {}
+        });
+      } catch (e) {}
+    }
+
+    if (isLive) {
+      document.getElementById("scanSyncBtn").addEventListener("click", function () {
+        syncFromLiveChannel(false);
+      });
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) syncFromLiveChannel(true);
+      });
+    }
+
+    // Boot: Live Auto-Sync Multi-Batch Mode OR Single-Batch Mode
+    (async function bootPackScan() {
       var statEl = document.getElementById("scanStat");
+      if (isLive) {
+        // 1. Instant hydrate from phone's localStorage cache (0ms startup!)
+        try {
+          var cachedRaw = localStorage.getItem(liveCacheKey);
+          if (cachedRaw) {
+            var arr = JSON.parse(cachedRaw);
+            if (Array.isArray(arr)) {
+              arr.forEach(function (b) {
+                if (b && b.k && b.data && Array.isArray(b.data.o) && !liveSeenKeys.has(b.k)) {
+                  liveSeenKeys.add(b.k);
+                  liveBatches.push(b);
+                }
+              });
+            }
+          }
+        } catch (e) {}
+        indexBatch(buildMergedLiveManifest());
+        startCameraScanner();
+        // 2. Pull any recent batches from warehouse channel + subscribe real-time SSE
+        await syncFromLiveChannel(true);
+        connectLiveStream();
+        // 3. If channel was just pushed <3s ago (ntfy cache flush), auto-retry once at +3.5s
+        if (liveBatches.length === 0) {
+          setTimeout(function () {
+            if (liveBatches.length === 0) syncFromLiveChannel(true);
+          }, 3500);
+        }
+        return;
+      }
+
+      // Legacy single-batch mode (#scan;<key>)
       try {
         var json = null;
         if (key === "local") {
