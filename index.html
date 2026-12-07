@@ -235,7 +235,7 @@
   .sbtn.on { background: #16a34a; border-color: #22c55e; color: #fff; }
   .sbtn.warn { background: #b45309; border-color: #f59e0b; color: #fff; }
   .scan-cam-wrap {
-    position: relative; width: 100%; height: 220px; background: #000; overflow: hidden;
+    position: relative; width: 100%; height: 230px; background: #000; overflow: hidden;
     border-bottom: 2px solid #334155;
   }
   .scan-cam-wrap.paused { height: 52px; }
@@ -244,19 +244,20 @@
   .scan-reticle {
     position: absolute; inset: 0; pointer-events: none;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding-bottom: 22px;
   }
   .scan-box {
-    width: 84%; max-width: 360px; height: 96px;
-    border: 2.5px solid #22c55e; border-radius: 12px;
-    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.36);
+    width: 172px; height: 172px;
+    border: 2.5px solid #22c55e; border-radius: 14px;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.42);
     position: relative;
   }
   .scan-laser {
-    position: absolute; left: 8px; right: 8px; top: 50%; height: 2px;
+    position: absolute; left: 10px; right: 10px; top: 50%; height: 2px;
     background: #ef4444; box-shadow: 0 0 8px #ef4444;
-    animation: scanPulse 1.6s ease-in-out infinite;
+    animation: scanPulse 1.7s ease-in-out infinite;
   }
-  @keyframes scanPulse { 0%,100% { transform: translateY(-28px); opacity: .7; } 50% { transform: translateY(28px); opacity: 1; } }
+  @keyframes scanPulse { 0%,100% { transform: translateY(-64px); opacity: .7; } 50% { transform: translateY(64px); opacity: 1; } }
   .scan-cam-hud {
     position: absolute; left: 8px; right: 8px; bottom: 6px;
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
@@ -312,6 +313,18 @@
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
     background: #1e293b; border: 1px solid #334155; border-radius: 10px;
     padding: 7px 10px; margin-bottom: 10px; font-size: 13px; font-weight: 800;
+  }
+  .scan-pack-btn {
+    width: 100%; border: 2px solid #22c55e; border-radius: 12px;
+    background: #0f172a; color: #86efac;
+    font-size: 16px; font-weight: 900; padding: 12px 14px; margin-bottom: 10px;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+    transition: background 0.15s ease, transform 0.08s ease;
+  }
+  .scan-pack-btn:active { transform: scale(0.98); }
+  .scan-pack-btn.packed {
+    background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; border-color: #4ade80;
+    box-shadow: 0 4px 12px rgba(22, 163, 74, 0.35);
   }
   .scan-seq-pill { background: #fef08a; color: #0f172a; padding: 2px 9px; border-radius: 6px; font-size: 16px; font-weight: 900; }
   .scan-items-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
@@ -908,7 +921,7 @@
       return { kind: "none" };
     }
 
-    function renderOrderResult(order, wasAlreadyPacked, prevTs) {
+    function renderOrderResult(order, isPacked, prevTs, silentAudio) {
       var host = document.getElementById("scanResult");
       var totalPcs = 0;
       for (var i = 0; i < order.items.length; i++) totalPcs += Math.max(1, Number(order.items[i][1] || 1));
@@ -918,31 +931,39 @@
 
       var banCls = "ok";
       var banMain = "✓ 1 PC ONLY · 1 PIRASO LANG";
-      var banSub = "Check color & photo below · Tingnan ang kulay at larawan";
+      var banSub = "Check photo below, then tap button to mark packed · I-tap kapag na-pack na";
 
-      if (wasAlreadyPacked) {
+      if (isPacked) {
         var agoSec = Math.max(1, Math.round((Date.now() - (prevTs || Date.now())) / 1000));
         var agoTxt = agoSec < 60 ? agoSec + "s ago" : Math.round(agoSec / 60) + "m ago";
         banCls = "dup";
         banMain = "🚨 ALREADY PACKED! / NA-PACK NA ITO!";
-        banSub = "Scanned " + agoTxt + " · Do NOT double pack! / Huwag doblehin!";
-        playTone("err");
-        vib([160, 70, 160]);
+        banSub = "Marked packed " + agoTxt + " · Do NOT double pack! / Huwag doblehin!";
+        if (!silentAudio) {
+          playTone("err");
+          vib([160, 70, 160]);
+        }
       } else if (isSameMulti) {
         banCls = "same-multi";
         banMain = "⚠ SAME BAG ×" + totalPcs + "! · PAREHONG BAG ×" + totalPcs + " PIRASO!";
         banSub = "DO NOT PACK 1! / HUWAG 1 LANG! BILANGIN: " + totalPcs + " PIRASO!";
-        playTone("multi");
-        vib([80, 50, 120]);
+        if (!silentAudio) {
+          playTone("multi");
+          vib([80, 50, 120]);
+        }
       } else if (isMultiSku) {
         banCls = "multi-sku";
         banMain = "⚠ MULTI-ITEM ×" + totalPcs + "! · MARAMING LAMAN (" + totalPcs + " PIRASO)";
         banSub = "CHECK ALL " + skuCnt + " ITEMS! / TINGNAN LAHAT! HUWAG KULANG!";
-        playTone("multi");
-        vib([80, 50, 120]);
+        if (!silentAudio) {
+          playTone("multi");
+          vib([80, 50, 120]);
+        }
       } else {
-        playTone("ok");
-        vib(40);
+        if (!silentAudio) {
+          playTone("ok");
+          vib(40);
+        }
       }
 
       var seqPad = data && data.o.length >= 100 ? 3 : 2;
@@ -981,7 +1002,7 @@
           '<div class="scan-photo-box" style="' + bgStyle + '">' +
             (spIdx < 0 ? '<span style="color:#94a3b8;font-weight:900;font-size:16px">NO PHOTO</span>' : '') +
             (qty > 1 ? '<div class="scan-qty-badge">×' + qty + '</div>' : '') +
-            '<div class="scan-check-ov"><span>✓ PACKED</span></div>' +
+            '<div class="scan-check-ov"><span>✓ CHECKED</span></div>' +
           '</div>' +
           '<div class="scan-item-foot">' +
             '<div>' + escH(color || csku) + '</div>' +
@@ -990,17 +1011,48 @@
         '</div>';
       }
 
+      var packBtnHtml =
+        '<button type="button" id="scanManualPackBtn" class="scan-pack-btn' + (isPacked ? ' packed' : '') + '">' +
+          (isPacked
+            ? '✅ PACKED · NA-PACK NA (Tap to undo / 取消打勾)'
+            : '⬜ MARK PACKED · 手动打勾确认已打包') +
+        '</button>';
+
       host.innerHTML =
         '<div class="scan-banner ' + banCls + '">' +
           '<div class="b-main">' + escH(banMain) + '</div>' +
           '<div class="b-sub">' + escH(banSub) + '</div>' +
         '</div>' +
+        packBtnHtml +
         '<div class="scan-meta-strip">' +
           '<span class="scan-seq-pill">' + escH(seqTxt) + '</span>' +
           '<span>' + escH(order.courier) + ' · ' + escH(tkTail) + (order.batchTitle ? ' · <span style="color:#94a3b8;font-size:11.5px">' + escH(order.batchTitle) + '</span>' : '') + '</span>' +
           '<span style="color:#fef08a">TOTAL ' + totalPcs + ' PCS</span>' +
         '</div>' +
         '<div class="scan-items-grid' + (skuCnt === 1 ? ' one' : '') + '">' + cardsHtml + '</div>';
+
+      // Manual Pack Checkmark button (ONLY marks packed when worker explicitly taps it!)
+      var packBtn = document.getElementById("scanManualPackBtn");
+      if (packBtn) {
+        packBtn.addEventListener("click", function () {
+          var k = order.packedKey || String(order.seq);
+          if (packedMap[k]) {
+            delete packedMap[k];
+            savePacked();
+            updateProgress();
+            vib(20);
+            renderOrderResult(order, false, 0, true);
+          } else {
+            var tsNow = Date.now();
+            packedMap[k] = tsNow;
+            savePacked();
+            updateProgress();
+            playTone("ok");
+            vib(45);
+            renderOrderResult(order, true, tsNow, true);
+          }
+        });
+      }
 
       // Tap any card to check off items in multi-SKU orders
       host.querySelectorAll("[data-item-card]").forEach(function (el) {
@@ -1025,13 +1077,9 @@
         var ord = found.order;
         var k = ord.packedKey || String(ord.seq);
         var prevTs = packedMap[k];
-        var wasDup = !!prevTs;
-        if (!wasDup) {
-          packedMap[k] = now;
-          savePacked();
-          updateProgress();
-        }
-        renderOrderResult(ord, wasDup, prevTs);
+        var wasPacked = !!prevTs;
+        // Do NOT auto-mark packed on scan — worker taps the manual checkmark button after packing!
+        renderOrderResult(ord, wasPacked, prevTs, false);
       } else if (found.kind === "multi") {
         playTone("multi");
         var host = document.getElementById("scanResult");
@@ -1320,14 +1368,14 @@
           var vw = video.videoWidth || 0;
           var vh = video.videoHeight || 0;
           if (vw < 64 || vh < 64) return false;
-          // Crop center band matching the green reticle box (slightly generous vertically to cover QR + 1D)
-          var cw = Math.round(vw * 0.92);
-          var ch = Math.round(vh * 0.64);
+          // Generous center ROI covering the square scan box + horizontal margin for wide 1D barcodes
+          var cw = Math.round(vw * 0.82);
+          var ch = Math.round(vh * 0.86);
           var sx = Math.round((vw - cw) / 2);
           var sy = Math.round((vh - ch) / 2);
-          var scale = cw > 640 ? (640 / cw) : 1;
+          var scale = cw > 560 ? (560 / cw) : 1;
           var dw = Math.max(160, Math.round(cw * scale));
-          var dh = Math.max(100, Math.round(ch * scale));
+          var dh = Math.max(140, Math.round(ch * scale));
           if (roiCanvas.width !== dw || roiCanvas.height !== dh) {
             roiCanvas.width = dw;
             roiCanvas.height = dh;
