@@ -265,6 +265,17 @@
     background: rgba(15,23,42,0.78); color: #f8fafc; font-size: 11px; font-weight: 800;
     padding: 3px 8px; border-radius: 999px;
   }
+  .scan-start-ov {
+    position: absolute; inset: 0; z-index: 12; display: none;
+    align-items: center; justify-content: center; flex-direction: column; gap: 8px;
+    background: rgba(2, 6, 23, 0.82); padding: 14px; text-align: center;
+  }
+  .scan-start-ov.show { display: flex; }
+  .scan-start-btn {
+    border: 0; border-radius: 12px; background: #16a34a; color: #fff;
+    font-size: 15px; font-weight: 900; padding: 11px 20px; cursor: pointer;
+    box-shadow: 0 4px 14px rgba(22, 163, 74, 0.45);
+  }
   .scan-manual-bar {
     display: flex; gap: 6px; padding: 8px 10px; background: #1e293b; border-bottom: 1px solid #334155;
   }
@@ -393,9 +404,13 @@
     <div class="scan-live-toast" id="scanLiveToast"></div>
 
     <div class="scan-cam-wrap" id="scanCamWrap">
-      <video id="scanVideo" playsinline muted autoplay></video>
+      <video id="scanVideo" playsinline webkit-playsinline="true" muted autoplay></video>
       <div class="scan-reticle">
         <div class="scan-box"><div class="scan-laser"></div></div>
+      </div>
+      <div class="scan-start-ov" id="scanStartOv">
+        <button class="scan-start-btn" id="scanStartBtn" type="button">📷 Tap to Start Camera / 点击开启摄像头</button>
+        <div id="scanStartMsg" style="font-size:12px;color:#cbd5e1;max-width:300px"></div>
       </div>
       <div class="scan-cam-hud">
         <span class="scan-cam-hint" id="scanCamStatus">📷 Starting camera...</span>
@@ -1047,84 +1062,335 @@
       }
     }
 
-    // Camera scanner (Native Hardware BarcodeDetector first -> @zxing/library fallback for iOS Safari!)
-    async function startCameraScanner() {
-      if (cameraStarted) return;
-      cameraStarted = true;
+    // ===== Zero-Lag Universal Scanner Engine (Self-Tested Native Hardware -> C++ ZXingWASM -> Cropped JS Fallback) =====
+    var SELF_TEST_QR_ROWS = [2087551,1067329,1529949,1528413,1531229,1068609,2086271,512,594005,962206,1763421,1293339,716742,705280,2036863,1754689,1824093,731741,1141597,735297,1798015];
+    var scanLoopTimer = null;
+    var activeEngine = null; // { name, decode(roiCanvas, frameNum) -> Promise<string|null> }
+
+    function buildSelfTestQrCanvas() {
+      var size = 21, sc = 6, pad = 24, dim = size * sc + pad * 2;
+      var c = document.createElement("canvas");
+      c.width = dim; c.height = dim;
+      var g = c.getContext("2d", { willReadFrequently: true });
+      g.fillStyle = "#ffffff";
+      g.fillRect(0, 0, dim, dim);
+      g.fillStyle = "#000000";
+      for (var r = 0; r < size; r++) {
+        var bits = SELF_TEST_QR_ROWS[r];
+        for (var col = 0; col < size; col++) {
+          if ((bits >> col) & 1) g.fillRect(pad + col * sc, pad + r * sc, sc, sc);
+        }
+      }
+      return c;
+    }
+
+    function loadScriptWithTimeout(src, timeoutMs) {
+      return new Promise(function (res, rej) {
+        var done = false;
+        var s = document.createElement("script");
+        var t = setTimeout(function () {
+          if (!done) { done = true; s.remove(); rej(new Error("timeout")); }
+        }, timeoutMs || 9000);
+        s.src = src;
+        s.onload = function () { if (!done) { done = true; clearTimeout(t); res(); } };
+        s.onerror = function () { if (!done) { done = true; clearTimeout(t); s.remove(); rej(new Error("load error")); } };
+        document.head.appendChild(s);
+      });
+    }
+
+    async function initNativeHardwareEngine() {
+      if (typeof window.BarcodeDetector === "undefined") return null;
+      try {
+        var supported = [];
+        try { supported = await window.BarcodeDetector.getSupportedFormats(); } catch (e) {}
+        var wanted = ["code_128", "qr_code", "code_39", "ean_13", "itf", "codabar"].filter(function (f) {
+          return !supported.length || supported.indexOf(f) !== -1;
+        });
+        var detector = new window.BarcodeDetector({ formats: wanted.length ? wanted : ["code_128", "qr_code"] });
+        // Self-test against our synthetic OK1234 QR so broken Android Chrome/OEM stubs without Play Services ML Kit are rejected immediately!
+        var testCanvas = buildSelfTestQrCanvas();
+        var probeHits = await Promise.race([
+          detector.detect(testCanvas),
+          new Promise(function (_, rej) { setTimeout(function () { rej(new Error("probe_timeout")); }, 700); })
+        ]);
+        var ok = Array.isArray(probeHits) && probeHits.some(function (h) { return h && h.rawValue === "OK1234"; });
+        if (!ok) return null;
+        return {
+          name: "Native Fast",
+          minInterval: 140,
+          decode: async function (roiCanvas) {
+            var hits = await detector.detect(roiCanvas);
+            if (hits && hits.length > 0 && hits[0].rawValue) return String(hits[0].rawValue);
+            return null;
+          }
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function initWasmEngine() {
+      if (typeof WebAssembly === "undefined") return null;
+      var cdns = [
+        { js: "https://fastly.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/iife/reader/index.js", base: "https://fastly.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/reader/" },
+        { js: "https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/iife/reader/index.js", base: "https://cdn.jsdelivr.net/npm/zxing-wasm@2.2.4/dist/reader/" },
+        { js: "https://unpkg.com/zxing-wasm@2.2.4/dist/iife/reader/index.js", base: "https://unpkg.com/zxing-wasm@2.2.4/dist/reader/" }
+      ];
+      var chosenBase = cdns[0].base;
+      if (!window.ZXingWASM) {
+        var loaded = false;
+        for (var i = 0; i < cdns.length; i++) {
+          try {
+            await loadScriptWithTimeout(cdns[i].js, 8000);
+            if (window.ZXingWASM && window.ZXingWASM.readBarcodesFromImageData) {
+              chosenBase = cdns[i].base;
+              loaded = true;
+              break;
+            }
+          } catch (e) {}
+        }
+        if (!loaded) return null;
+      }
+      try {
+        if (window.ZXingWASM.setZXingModuleOverrides) {
+          window.ZXingWASM.setZXingModuleOverrides({
+            locateFile: function (path) { return chosenBase + path; }
+          });
+        }
+        // Pre-warm WASM & verify OK1234 self-test
+        var tc = buildSelfTestQrCanvas();
+        var tData = tc.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, tc.width, tc.height);
+        var res = await window.ZXingWASM.readBarcodesFromImageData(tData, {
+          formats: ["Code128", "QRCode", "Code39", "EAN-13", "ITF", "Codabar"],
+          tryHarder: false,
+          tryRotate: false,
+          tryInvert: false,
+          maxNumberOfSymbols: 2
+        });
+        if (!Array.isArray(res) || !res.some(function (x) { return x && x.text === "OK1234"; })) return null;
+        var fastOpts = {
+          formats: ["Code128", "QRCode", "Code39", "EAN-13", "ITF", "Codabar"],
+          tryHarder: false,
+          tryRotate: false,
+          tryInvert: false,
+          maxNumberOfSymbols: 2
+        };
+        var deepOpts = {
+          formats: ["Code128", "QRCode", "Code39", "EAN-13", "ITF", "Codabar"],
+          tryHarder: true,
+          tryRotate: true,
+          tryInvert: false,
+          maxNumberOfSymbols: 2
+        };
+        return {
+          name: "WASM Fast",
+          minInterval: 150,
+          decode: async function (roiCanvas, frameNum) {
+            var g = roiCanvas.getContext("2d", { willReadFrequently: true });
+            var imgData = g.getImageData(0, 0, roiCanvas.width, roiCanvas.height);
+            var opts = (frameNum % 4 === 3) ? deepOpts : fastOpts;
+            var hits = await window.ZXingWASM.readBarcodesFromImageData(imgData, opts);
+            if (hits && hits.length > 0 && hits[0].text) return String(hits[0].text);
+            return null;
+          }
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function initJsFallbackEngine() {
+      var urls = [
+        "https://fastly.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js",
+        "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js",
+        "https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"
+      ];
+      if (!window.ZXing) {
+        for (var i = 0; i < urls.length; i++) {
+          try {
+            await loadScriptWithTimeout(urls[i], 9000);
+            if (window.ZXing && window.ZXing.BrowserMultiFormatReader) break;
+          } catch (e) {}
+        }
+      }
+      if (!window.ZXing || !window.ZXing.BrowserMultiFormatReader) return null;
+      var hints = new Map();
+      if (window.ZXing.DecodeHintType && window.ZXing.BarcodeFormat) {
+        hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [
+          window.ZXing.BarcodeFormat.CODE_128,
+          window.ZXing.BarcodeFormat.QR_CODE,
+          window.ZXing.BarcodeFormat.CODE_39,
+          window.ZXing.BarcodeFormat.EAN_13,
+          window.ZXing.BarcodeFormat.ITF
+        ]);
+      }
+      var reader = new window.ZXing.BrowserMultiFormatReader(hints);
+      return {
+        name: "JS Lite",
+        minInterval: 240,
+        decode: async function (roiCanvas) {
+          try {
+            var res = reader.decodeFromCanvas(roiCanvas);
+            if (res && res.getText) return String(res.getText());
+          } catch (e) {}
+          return null;
+        }
+      };
+    }
+
+    async function selectBestEngine(statusEl) {
+      statusEl.textContent = "⏳ Checking hardware scanner...";
+      var eng = await initNativeHardwareEngine();
+      if (eng) return eng;
+      statusEl.textContent = "⏳ Loading fast WASM scanner...";
+      eng = await initWasmEngine();
+      if (eng) return eng;
+      statusEl.textContent = "⏳ Loading lite scanner...";
+      eng = await initJsFallbackEngine();
+      return eng;
+    }
+
+    async function openCameraStream(video) {
+      var attempts = [
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 960, max: 1280 }, height: { ideal: 540, max: 720 }, frameRate: { ideal: 24, max: 30 } }, audio: false },
+        { video: { facingMode: "environment" }, audio: false },
+        { video: true, audio: false }
+      ];
+      var lastErr = null;
+      for (var i = 0; i < attempts.length; i++) {
+        try {
+          var stream = await navigator.mediaDevices.getUserMedia(attempts[i]);
+          video.srcObject = stream;
+          video.setAttribute("playsinline", "true");
+          video.setAttribute("webkit-playsinline", "true");
+          video.muted = true;
+          await video.play();
+          return stream;
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      throw lastErr || new Error("Cannot open camera");
+    }
+
+    async function startCameraScanner(fromUserTap) {
+      if (cameraStarted && !fromUserTap) return;
       var statusEl = document.getElementById("scanCamStatus");
       var video = document.getElementById("scanVideo");
+      var startOv = document.getElementById("scanStartOv");
+      var startMsg = document.getElementById("scanStartMsg");
+
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         statusEl.textContent = "⚠ Use manual/USB box below (HTTPS required for camera)";
         return;
       }
+
+      cameraStarted = true;
+      startOv.classList.remove("show");
+      statusEl.textContent = "📷 Opening camera...";
+
       try {
-        var stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: false
-        });
-        video.srcObject = stream;
-        await video.play();
+        var stream = await openCameraStream(video);
         activeTrack = stream.getVideoTracks()[0] || null;
         if (activeTrack && activeTrack.getCapabilities) {
           var caps = activeTrack.getCapabilities();
           if (caps && caps.torch) document.getElementById("scanTorchBtn").style.display = "inline-block";
+          if (caps && Array.isArray(caps.focusMode) && caps.focusMode.indexOf("continuous") !== -1) {
+            try { await activeTrack.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (e) {}
+          }
         }
 
-        // Engine 1: Native Android Chrome ML Kit BarcodeDetector (ultra-fast 1D + 2D!)
-        if (typeof window.BarcodeDetector !== "undefined") {
-          var supported = [];
-          try { supported = await window.BarcodeDetector.getSupportedFormats(); } catch (e) {}
-          var wanted = ["code_128", "code_39", "ean_13", "qr_code", "itf", "codabar"].filter(function (f) {
-            return !supported.length || supported.indexOf(f) !== -1;
-          });
-          var detector = new window.BarcodeDetector({ formats: wanted.length ? wanted : ["code_128", "qr_code"] });
-          statusEl.textContent = "🟢 Live Scan ON (Barcode + QR)";
-          var lastTick = 0;
-          var loop = async function (ts) {
-            if (!camPaused && video.readyState >= 2 && (ts - lastTick) >= 75) {
-              lastTick = ts;
-              try {
-                var hits = await detector.detect(video);
-                if (hits && hits.length > 0 && hits[0].rawValue) {
-                  handleScanCode(hits[0].rawValue, false);
-                }
-              } catch (e) {}
-            }
-            requestAnimationFrame(loop);
-          };
-          requestAnimationFrame(loop);
+        if (!activeEngine) {
+          activeEngine = await selectBestEngine(statusEl);
+        }
+        if (!activeEngine) {
+          statusEl.textContent = "⚠ Scanner engine unavailable · Type last 4 digits below";
           return;
         }
 
-        // Engine 2: Dynamic ZXing fallback for iOS Safari / browsers without native BarcodeDetector
-        statusEl.textContent = "⏳ Loading iOS scanner engine...";
-        var loadScript = function (src) {
-          return new Promise(function (res, rej) {
-            var s = document.createElement("script");
-            s.src = src; s.onload = res; s.onerror = rej;
-            document.head.appendChild(s);
-          });
-        };
-        try {
-          await loadScript("https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js");
-        } catch (e1) {
-          await loadScript("https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js");
+        statusEl.textContent = "🟢 Scan ON (" + activeEngine.name + ")";
+
+        // Reusable cropped ROI canvas (max 640px wide -> 5-6x fewer pixels than full 1280x720, butter-smooth 60fps!)
+        var roiCanvas = document.createElement("canvas");
+        var roiCtx = roiCanvas.getContext("2d", { willReadFrequently: true });
+        var frameNum = 0;
+        var consecErrs = 0;
+
+        function captureRoiFrame() {
+          var vw = video.videoWidth || 0;
+          var vh = video.videoHeight || 0;
+          if (vw < 64 || vh < 64) return false;
+          // Crop center band matching the green reticle box (slightly generous vertically to cover QR + 1D)
+          var cw = Math.round(vw * 0.92);
+          var ch = Math.round(vh * 0.64);
+          var sx = Math.round((vw - cw) / 2);
+          var sy = Math.round((vh - ch) / 2);
+          var scale = cw > 640 ? (640 / cw) : 1;
+          var dw = Math.max(160, Math.round(cw * scale));
+          var dh = Math.max(100, Math.round(ch * scale));
+          if (roiCanvas.width !== dw || roiCanvas.height !== dh) {
+            roiCanvas.width = dw;
+            roiCanvas.height = dh;
+          }
+          roiCtx.drawImage(video, sx, sy, cw, ch, 0, 0, dw, dh);
+          return true;
         }
-        if (window.ZXing && window.ZXing.BrowserMultiFormatReader) {
-          var reader = new window.ZXing.BrowserMultiFormatReader();
-          statusEl.textContent = "🟢 Live Scan ON (Barcode + QR)";
-          reader.decodeFromVideoElementContinuously(video, function (result) {
-            if (!camPaused && result && result.getText) {
-              handleScanCode(result.getText(), false);
+
+        async function tickScan() {
+          if (camPaused || document.hidden || video.readyState < 2) {
+            scanLoopTimer = setTimeout(tickScan, 260);
+            return;
+          }
+          var t0 = performance.now();
+          var hitCode = null;
+          if (captureRoiFrame() && activeEngine) {
+            frameNum++;
+            try {
+              hitCode = await activeEngine.decode(roiCanvas, frameNum);
+              consecErrs = 0;
+            } catch (e) {
+              consecErrs++;
+              // Runtime safety net: if native detector breaks mid-session, hot-swap to WASM!
+              if (consecErrs >= 3 && activeEngine.name === "Native Fast") {
+                statusEl.textContent = "⏳ Switching to WASM scanner...";
+                var fallback = (await initWasmEngine()) || (await initJsFallbackEngine());
+                if (fallback) {
+                  activeEngine = fallback;
+                  consecErrs = 0;
+                  statusEl.textContent = "🟢 Scan ON (" + activeEngine.name + ")";
+                }
+              }
             }
-          });
-        } else {
-          statusEl.textContent = "⚠ Scanner engine unavailable · Type last 4 digits below";
+          }
+          var dt = performance.now() - t0;
+          if (hitCode) {
+            handleScanCode(hitCode, false);
+            // Brief 550ms breathing pause after hit so UI/sound/image pop at silky 60fps
+            scanLoopTimer = setTimeout(tickScan, 550);
+          } else {
+            // Adaptive pacing: keep CPU >=75% idle so video & WeChat UI never lag!
+            var baseGap = activeEngine ? activeEngine.minInterval : 160;
+            var waitMs = Math.max(baseGap, Math.min(360, Math.round(dt * 2.5)));
+            scanLoopTimer = setTimeout(tickScan, waitMs);
+          }
         }
+
+        if (scanLoopTimer) clearTimeout(scanLoopTimer);
+        scanLoopTimer = setTimeout(tickScan, 180);
       } catch (err) {
-        statusEl.textContent = "⚠ Camera blocked — tap lock icon to Allow Camera, or type below";
+        cameraStarted = false;
+        var msg = (err && (err.name || err.message)) || "Camera permission needed";
+        statusEl.textContent = "⚠ Tap green button to start camera";
+        startMsg.textContent = msg === "NotAllowedError"
+          ? "请在浏览器弹窗或地址栏权限中点击「允许摄像头」，然后点上方按钮重试"
+          : "点击上方绿色按钮启动摄像头（" + msg + "）";
+        startOv.classList.add("show");
       }
     }
+
+    document.getElementById("scanStartBtn").addEventListener("click", function () {
+      startCameraScanner(true);
+    });
 
     // UI Controls
     document.getElementById("scanSoundBtn").addEventListener("click", function () {
