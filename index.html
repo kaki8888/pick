@@ -742,6 +742,8 @@
     function shelfColor(sh) {
       var u = String(sh || "").toUpperCase();
       if (u === "2F-BIG") return "#ea580c";
+      if (u === "2F-GRAY") return "#475569";
+      if (u === "2F-BLK") return "#0f172a";
       if (u.indexOf("2F") === 0) return "#7c3aed";
       if (u.indexOf("L") === 0) return "#2563eb";
       if (u.indexOf("R") === 0) return "#0d9488";
