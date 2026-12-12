@@ -606,17 +606,30 @@
     return "https://pomf2.lain.la/f/" + code;
   }
 
-  /* ==================== PACKSCAN CONTINUOUS BARCODE/QR MODE (#live;<channel> & #scan;<key>) ==================== */
+  /* ==================== PACKSCAN CONTINUOUS BARCODE/QR MODE (#live;<channel>;<secret> & #scan;<key>) ==================== */
   var LAST_LIVE_CHANNEL_KEY = "xm_packscan_last_channel_v1";
+  var LAST_LIVE_SECRET_KEY = "xm_packscan_last_secret_v1";
   var rawHash = (location.hash && location.hash.length > 1)
     ? location.hash.slice(1)
     : (location.search && location.search.length > 1 ? location.search.slice(1) : "");
 
   if (rawHash.indexOf("live;") === 0) {
-    var chId = String(rawHash.slice(5) || "").split(";")[0].trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    var liveParts = String(rawHash.slice(5) || "").split(";");
+    var chId = String(liveParts[0] || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    var chSec = String(liveParts[1] || "").trim();
+    if (!/^[A-Za-z0-9_-]{40,64}$/.test(chSec)) chSec = "";
     if (chId) {
-      try { localStorage.setItem(LAST_LIVE_CHANNEL_KEY, chId); } catch (e) {}
-      initPackScanMode({ mode: "live", channelId: chId });
+      try {
+        localStorage.setItem(LAST_LIVE_CHANNEL_KEY, chId);
+        if (chSec) localStorage.setItem(LAST_LIVE_SECRET_KEY, chSec);
+      } catch (e) {}
+      if (!chSec) {
+        try {
+          var prevSec = String(localStorage.getItem(LAST_LIVE_SECRET_KEY) || "").trim();
+          if (/^[A-Za-z0-9_-]{40,64}$/.test(prevSec)) chSec = prevSec;
+        } catch (e) {}
+      }
+      initPackScanMode({ mode: "live", channelId: chId, channelSecret: chSec });
       return;
     }
   }
@@ -629,9 +642,14 @@
   // If opened from Home Screen icon with no hash (some mobile browsers strip #hash), auto-resume saved live channel!
   if (!rawHash) {
     var savedLiveCh = "";
-    try { savedLiveCh = String(localStorage.getItem(LAST_LIVE_CHANNEL_KEY) || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, ""); } catch (e) {}
+    var savedLiveSec = "";
+    try {
+      savedLiveCh = String(localStorage.getItem(LAST_LIVE_CHANNEL_KEY) || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      savedLiveSec = String(localStorage.getItem(LAST_LIVE_SECRET_KEY) || "").trim();
+      if (!/^[A-Za-z0-9_-]{40,64}$/.test(savedLiveSec)) savedLiveSec = "";
+    } catch (e) {}
     if (savedLiveCh && savedLiveCh.length >= 6) {
-      initPackScanMode({ mode: "live", channelId: savedLiveCh });
+      initPackScanMode({ mode: "live", channelId: savedLiveCh, channelSecret: savedLiveSec });
       return;
     }
   }
@@ -643,6 +661,7 @@
 
     var isLive = !!(cfg && cfg.mode === "live");
     var channelId = isLive ? String(cfg.channelId || "").trim() : "";
+    var channelSecret = isLive ? String(cfg.channelSecret || "").trim() : "";
     var key = isLive ? "" : String((cfg && cfg.key) || "").split(";")[0].trim();
     var storeKey = isLive ? ("xm_packscan_packed_live_v1_" + channelId) : ("xm_packscan_v1_" + key);
     var liveCacheKey = isLive ? ("xm_packscan_batches_v1_" + channelId) : "";
@@ -730,7 +749,132 @@
     }
 
     function escH(s) {
-      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function base64UrlToBytes(b64u) {
+      var s = String(b64u || "").replace(/-/g, "+").replace(/_/g, "/");
+      var pad = s.length % 4 === 0 ? "" : "=".repeat(4 - (s.length % 4));
+      var bin = atob(s + pad);
+      var out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    async function decryptPackScanPayload(rawObj, secretB64Url) {
+      if (!rawObj || typeof rawObj !== "object") throw new Error("Empty payload");
+      if (rawObj.enc === "aes256gcm") {
+        if (!secretB64Url) throw new Error("LOCKED_NO_KEY");
+        if (!crypto || !crypto.subtle) throw new Error("Browser lacks WebCrypto AES-GCM");
+        var keyBytes = base64UrlToBytes(secretB64Url);
+        if (keyBytes.length !== 32) throw new Error("Invalid key length");
+        var iv = base64UrlToBytes(rawObj.iv);
+        var ct = base64UrlToBytes(rawObj.ct);
+        if (iv.length !== 12 || ct.length < 16) throw new Error("Invalid ciphertext envelope");
+        if (rawObj.ts && (Date.now() - Number(rawObj.ts)) > 7 * 24 * 3600 * 1000) {
+          throw new Error("Batch expired (>7 days)");
+        }
+        var cKey = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["decrypt"]);
+        var plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, cKey, ct);
+        return JSON.parse(new TextDecoder().decode(plainBuf));
+      }
+      // If phone is bound with an AES-256-GCM secret key, reject unauthenticated plaintext batches
+      if (secretB64Url) {
+        throw new Error("UNENCRYPTED_REJECTED");
+      }
+      return rawObj;
+    }
+
+    function validateAndSanitizeManifest(json) {
+      if (!json || typeof json !== "object" || Array.isArray(json)) {
+        return { ok: false, reason: "Invalid manifest object" };
+      }
+      if (json.v !== 1 && json.v !== 2) {
+        return { ok: false, reason: "Unsupported manifest version" };
+      }
+      if (!Array.isArray(json.o) || !Array.isArray(json.sk) || !Array.isArray(json.sp)) {
+        return { ok: false, reason: "Missing required arrays (o/sk/sp)" };
+      }
+      var cleanSp = [];
+      for (var si = 0; si < json.sp.length; si++) {
+        var sp = json.sp[si];
+        if (!sp || typeof sp !== "object" || typeof sp.u !== "string") {
+          return { ok: false, reason: "Invalid sprite entry at " + si };
+        }
+        cleanSp.push({
+          u: String(sp.u).slice(0, 240),
+          w: Math.max(1, Math.min(8192, Number(sp.w) || 1)),
+          h: Math.max(1, Math.min(8192, Number(sp.h) || 1)),
+          c: Math.max(1, Math.min(64, Number(sp.c) || 1)),
+          tw: Math.max(1, Math.min(2048, Number(sp.tw) || 1)),
+          th: Math.max(1, Math.min(2048, Number(sp.th) || 1))
+        });
+      }
+      var cleanSk = [];
+      for (var ki = 0; ki < json.sk.length; ki++) {
+        var sk = json.sk[ki];
+        if (!Array.isArray(sk) || sk.length < 4) {
+          return { ok: false, reason: "Invalid SKU entry at " + ki };
+        }
+        var spIdx = Number(sk[4]);
+        var tileIdx = Number(sk[5]);
+        cleanSk.push([
+          String(sk[0] == null ? "" : sk[0]).slice(0, 48),
+          String(sk[1] == null ? "" : sk[1]).slice(0, 32),
+          String(sk[2] == null ? "" : sk[2]).slice(0, 64),
+          String(sk[3] == null ? "" : sk[3]).slice(0, 64),
+          (Number.isInteger(spIdx) && spIdx >= 0 && spIdx < cleanSp.length) ? spIdx : -1,
+          (Number.isInteger(tileIdx) && tileIdx >= 0 && tileIdx < 4096) ? tileIdx : 0
+        ]);
+      }
+      var cleanO = [];
+      for (var oi = 0; oi < json.o.length; oi++) {
+        var r = json.o[oi];
+        if (!Array.isArray(r) || r.length < 6) {
+          return { ok: false, reason: "Invalid order row at " + oi };
+        }
+        var seqNum = r[0];
+        if (typeof seqNum !== "number" || !Number.isInteger(seqNum) || seqNum < 1 || seqNum > 999999) {
+          return { ok: false, reason: "Invalid order seq at row " + oi };
+        }
+        if (!Array.isArray(r[5]) || r[5].length === 0) {
+          return { ok: false, reason: "Missing order items at row " + oi };
+        }
+        var cleanItems = [];
+        for (var ii = 0; ii < r[5].length; ii++) {
+          var pair = r[5][ii];
+          if (!Array.isArray(pair) || pair.length < 2) {
+            return { ok: false, reason: "Invalid item pair at row " + oi };
+          }
+          var sIdx = pair[0];
+          var qty = pair[1];
+          if (typeof sIdx !== "number" || !Number.isInteger(sIdx) || sIdx < 0 || sIdx >= cleanSk.length) {
+            return { ok: false, reason: "SKU index out of bounds at row " + oi };
+          }
+          if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > 9999) {
+            return { ok: false, reason: "Invalid item qty at row " + oi };
+          }
+          cleanItems.push([sIdx, qty]);
+        }
+        cleanO.push([
+          seqNum,
+          String(r[1] == null ? "" : r[1]).slice(0, 32),
+          String(r[2] == null ? "" : r[2]).trim().toUpperCase().slice(0, 64),
+          String(r[3] == null ? "" : r[3]).trim().toUpperCase().slice(0, 64),
+          String(r[4] == null ? "" : r[4]).slice(0, 256),
+          cleanItems
+        ]);
+      }
+      return {
+        ok: true,
+        data: {
+          v: json.v,
+          t: String(json.t == null ? "" : json.t).slice(0, 96),
+          sp: cleanSp,
+          sk: cleanSk,
+          o: cleanO
+        }
+      };
     }
 
     function savePacked() {
@@ -826,7 +970,8 @@
         if (packedMap[pk]) done++;
       }
       var pct = total > 0 ? Math.round((done / total) * 100) : 0;
-      document.getElementById("scanStat").textContent = "PACKED: " + done + " / " + total + " (" + pct + "%) · LEFT " + (total - done);
+      var lockBadge = isLive ? (channelSecret ? "🔒 " : "") : "";
+      document.getElementById("scanStat").textContent = lockBadge + "THIS PHONE PACKED: " + done + " / " + total + " (" + pct + "%) · LEFT " + (total - done);
       document.getElementById("scanProgFill").style.width = pct + "%";
     }
 
@@ -1137,18 +1282,43 @@
       } else if (found.kind === "multi") {
         playTone("multi");
         var host = document.getElementById("scanResult");
-        var html = '<div class="scan-banner err"><div class="b-main">Multiple matches for "' + escH(code) + '"</div><div class="b-sub">Tap the exact order below:</div></div><div class="scan-pick-list">';
-        found.orders.forEach(function (o, oi) {
-          var pickCode = o.tracking || o.orderSn || ("#" + o.seq);
-          html += '<div class="scan-pick-row" data-pick-code="' + escH(pickCode) + '"><span>#' + o.seq + ' · ' + escH(o.courier) + ' · ' + escH(o.tracking || o.orderSn) + (o.batchTitle ? ' <span style="color:#94a3b8;font-size:11px">(' + escH(o.batchTitle) + ')</span>' : '') + '</span><span>' + o.items.length + ' SKU →</span></div>';
-        });
-        html += '</div>';
-        host.innerHTML = html;
-        host.querySelectorAll("[data-pick-code]").forEach(function (el) {
-          el.addEventListener("click", function () {
-            handleScanCode(el.getAttribute("data-pick-code"), true);
+        host.textContent = "";
+        var banner = document.createElement("div");
+        banner.className = "scan-banner err";
+        var bMain = document.createElement("div");
+        bMain.className = "b-main";
+        bMain.textContent = 'Multiple matches for "' + code + '"';
+        var bSub = document.createElement("div");
+        bSub.className = "b-sub";
+        bSub.textContent = "Tap the exact order below:";
+        banner.appendChild(bMain);
+        banner.appendChild(bSub);
+        var listBox = document.createElement("div");
+        listBox.className = "scan-pick-list";
+        found.orders.forEach(function (o) {
+          var pickCode = o.tracking || o.orderSn || ("#" + Number(o.seq || 0));
+          var rowEl = document.createElement("div");
+          rowEl.className = "scan-pick-row";
+          var leftSpan = document.createElement("span");
+          leftSpan.textContent = "#" + Number(o.seq || 0) + " · " + String(o.courier || "") + " · " + String(o.tracking || o.orderSn || "");
+          if (o.batchTitle) {
+            var subSp = document.createElement("span");
+            subSp.style.color = "#94a3b8";
+            subSp.style.fontSize = "11px";
+            subSp.textContent = " (" + String(o.batchTitle) + ")";
+            leftSpan.appendChild(subSp);
+          }
+          var rightSpan = document.createElement("span");
+          rightSpan.textContent = Number((o.items || []).length) + " SKU →";
+          rowEl.appendChild(leftSpan);
+          rowEl.appendChild(rightSpan);
+          rowEl.addEventListener("click", function () {
+            handleScanCode(pickCode, true);
           });
+          listBox.appendChild(rowEl);
         });
+        host.appendChild(banner);
+        host.appendChild(listBox);
       } else {
         playTone("err");
         vib([120, 60, 120]);
@@ -1554,18 +1724,37 @@
       });
       document.getElementById("scanTabRemain").classList.toggle("on", modalTab === "remain");
       document.getElementById("scanTabDone").classList.toggle("on", modalTab === "done");
-      document.getElementById("scanModalTitle").textContent = (modalTab === "done" ? "Packed" : "Unpacked") + " (" + rows.length + ")";
-      body.innerHTML = rows.slice(0, 120).map(function (r) {
-        var tot = (r[5] || []).reduce(function (s, p) { return s + (p[1] || 1); }, 0);
-        var pickVal = (r[2] || r[3] || ("#" + r[0]));
-        return '<div class="scan-pick-row" data-mpick="' + escH(pickVal) + '"><span>#' + r[0] + ' · ' + escH(r[1]) + ' · ' + escH((r[2] || r[3] || "").slice(-6)) + '</span><span style="color:#fef08a">×' + tot + ' →</span></div>';
-      }).join("") || '<div style="text-align:center;padding:18px;color:#94a3b8">Empty</div>';
-      body.querySelectorAll("[data-mpick]").forEach(function (el) {
-        el.addEventListener("click", function () {
-          document.getElementById("scanModal").classList.remove("open");
-          handleScanCode(el.getAttribute("data-mpick"), true);
+      document.getElementById("scanModalTitle").textContent = (modalTab === "done" ? "This Phone Packed" : "Unpacked") + " (" + rows.length + ")";
+      body.textContent = "";
+      var visibleRows = rows.slice(0, 120);
+      if (visibleRows.length === 0) {
+        var emptyEl = document.createElement("div");
+        emptyEl.style.textAlign = "center";
+        emptyEl.style.padding = "18px";
+        emptyEl.style.color = "#94a3b8";
+        emptyEl.textContent = "Empty";
+        body.appendChild(emptyEl);
+      } else {
+        visibleRows.forEach(function (r) {
+          var seqInt = Number(r[0]) || 0;
+          var tot = (r[5] || []).reduce(function (s, p) { return s + (Number(p[1]) || 1); }, 0);
+          var pickVal = (r[2] || r[3] || ("#" + seqInt));
+          var rowEl = document.createElement("div");
+          rowEl.className = "scan-pick-row";
+          var leftSp = document.createElement("span");
+          leftSp.textContent = "#" + seqInt + " · " + String(r[1] || "") + " · " + String(r[2] || r[3] || "").slice(-6);
+          var rightSp = document.createElement("span");
+          rightSp.style.color = "#fef08a";
+          rightSp.textContent = "×" + tot + " →";
+          rowEl.appendChild(leftSp);
+          rowEl.appendChild(rightSp);
+          rowEl.addEventListener("click", function () {
+            document.getElementById("scanModal").classList.remove("open");
+            handleScanCode(pickVal, true);
+          });
+          body.appendChild(rowEl);
         });
-      });
+      }
     }
     document.getElementById("scanListBtn").addEventListener("click", function () {
       renderModalList();
@@ -1596,25 +1785,47 @@
 
     async function fetchAndMergePasteKeys(entries, isSilent) {
       var newlyAdded = [];
+      var failedCount = 0;
+      var lockedNoKeyCount = 0;
+      var rejectedCount = 0;
       for (var i = 0; i < entries.length; i++) {
         var e = entries[i];
         if (!e || !e.k || liveSeenKeys.has(e.k)) continue;
         liveSeenKeys.add(e.k);
         try {
           var resp = await fetch("https://api.pastes.dev/" + encodeURIComponent(e.k));
-          if (!resp.ok) { liveSeenKeys.delete(e.k); continue; }
-          var json = await resp.json();
-          if (json && Array.isArray(json.o)) {
-            liveBatches.push({
-              k: e.k,
-              t: e.t || json.t || "",
-              ts: e.ts || Date.now(),
-              data: json
-            });
-            newlyAdded.push({ k: e.k, t: e.t || json.t || "", n: json.o.length });
+          if (!resp.ok) {
+            liveSeenKeys.delete(e.k);
+            failedCount++;
+            continue;
           }
+          var rawJson = await resp.json();
+          var plainJson = await decryptPackScanPayload(rawJson, channelSecret);
+          var check = validateAndSanitizeManifest(plainJson);
+          if (!check.ok) {
+            rejectedCount++;
+            console.warn("PackScan rejected invalid batch:", e.k, check.reason);
+            continue;
+          }
+          liveBatches.push({
+            k: e.k,
+            t: e.t || check.data.t || "",
+            ts: e.ts || Date.now(),
+            data: check.data
+          });
+          newlyAdded.push({ k: e.k, t: e.t || check.data.t || "", n: check.data.o.length });
         } catch (err) {
-          liveSeenKeys.delete(e.k);
+          var msg = String((err && err.message) || err || "");
+          if (msg === "LOCKED_NO_KEY") {
+            lockedNoKeyCount++;
+            liveSeenKeys.delete(e.k);
+          } else if (msg === "UNENCRYPTED_REJECTED" || /OperationError|decrypt|expired/i.test(msg)) {
+            rejectedCount++;
+            console.warn("PackScan skipped unauthenticated/expired batch:", e.k, msg);
+          } else {
+            failedCount++;
+            liveSeenKeys.delete(e.k);
+          }
         }
       }
       if (newlyAdded.length > 0) {
@@ -1622,10 +1833,19 @@
         indexBatch(buildMergedLiveManifest());
         var addedP = newlyAdded.reduce(function (s, x) { return s + x.n; }, 0);
         var lastT = newlyAdded[newlyAdded.length - 1].t;
-        showLiveToast("📡 Synced +" + addedP + " orders" + (lastT ? " (" + lastT + ")" : ""), 4200);
+        var extraWarn = failedCount > 0 ? (" · ⚠ " + failedCount + " failed, tap 🔄") : "";
+        showLiveToast("📡 Synced +" + addedP + " orders" + (lastT ? " (" + lastT + ")" : "") + extraWarn, 4400);
         if (document.getElementById("scanModal").classList.contains("open")) renderModalList();
+      } else if (lockedNoKeyCount > 0) {
+        showLiveToast("🔒 PC upgraded to encrypted sync — rescan PC binding QR once", 5200);
+      } else if (failedCount > 0) {
+        showLiveToast("⚠ " + failedCount + " batch(es) failed to download — tap 🔄 to retry", 4200);
       } else if (!isSilent) {
-        showLiveToast("✓ Up to date · " + (data ? data.o.length : 0) + " orders ready", 2200);
+        if (rejectedCount > 0) {
+          showLiveToast("✓ Up to date (ignored " + rejectedCount + " invalid/old batch)", 2800);
+        } else {
+          showLiveToast("✓ Up to date · " + (data ? data.o.length : 0) + " orders ready", 2200);
+        }
       }
       return newlyAdded.length;
     }
@@ -1715,9 +1935,12 @@
             var arr = JSON.parse(cachedRaw);
             if (Array.isArray(arr)) {
               arr.forEach(function (b) {
-                if (b && b.k && b.data && Array.isArray(b.data.o) && !liveSeenKeys.has(b.k)) {
-                  liveSeenKeys.add(b.k);
-                  liveBatches.push(b);
+                if (b && b.k && b.data && !liveSeenKeys.has(b.k)) {
+                  var chk = validateAndSanitizeManifest(b.data);
+                  if (chk.ok) {
+                    liveSeenKeys.add(b.k);
+                    liveBatches.push({ k: b.k, t: b.t || chk.data.t || "", ts: b.ts || Date.now(), data: chk.data });
+                  }
                 }
               });
             }
@@ -1756,8 +1979,9 @@
             try { sessionStorage.setItem(cacheKey, JSON.stringify(json)); } catch (e) {}
           }
         }
-        if (!json || !Array.isArray(json.o)) throw new Error("Invalid batch manifest");
-        indexBatch(json);
+        var checkSingle = validateAndSanitizeManifest(json);
+        if (!checkSingle.ok) throw new Error("Invalid batch manifest: " + checkSingle.reason);
+        indexBatch(checkSingle.data);
         startCameraScanner();
       } catch (err) {
         statEl.textContent = "❌ Failed to load batch";
