@@ -601,9 +601,37 @@
     if (!code) return "";
     if (/^https?:\/\//i.test(code)) return code;
     if (code.indexOf("p:") === 0) return "https://pomf2.lain.la/f/" + code.slice(2);
+    if (code.indexOf("d:") === 0) return "https://api.pastes.dev/" + code.slice(2);
     if (code.indexOf("l:") === 0) return "https://litter.catbox.moe/" + code.slice(2);
     if (code.indexOf("u:") === 0) return "https://" + code.slice(2);
     return "https://pomf2.lain.la/f/" + code;
+  }
+
+  function isPasteImgUrl(u) {
+    return /^https:\/\/api\.pastes\.dev\/[A-Za-z0-9_-]+(?:\?.*)?$/i.test(String(u || "").trim());
+  }
+
+  var pasteImgBlobCache = new Map();
+  function fetchPasteImageAsObjectUrl(pasteUrl) {
+    var cleanUrl = String(pasteUrl || "").split("?")[0];
+    if (pasteImgBlobCache.has(cleanUrl)) return Promise.resolve(pasteImgBlobCache.get(cleanUrl));
+    return fetch(cleanUrl, { cache: "force-cache" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.text();
+      })
+      .then(function (txt) {
+        var s = String(txt || "").trim();
+        var m = s.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+        if (!m) throw new Error("Invalid image payload");
+        var mime = m[1].toLowerCase() === "image/jpg" ? "image/jpeg" : m[1].toLowerCase();
+        var bin = atob(m[2].replace(/\s+/g, ""));
+        var arr = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        var blobUrl = URL.createObjectURL(new Blob([arr], { type: mime }));
+        pasteImgBlobCache.set(cleanUrl, blobUrl);
+        return blobUrl;
+      });
   }
 
   /* ==================== PACKSCAN CONTINUOUS BARCODE/QR MODE (#live;<channel>;<secret> & #scan;<key>) ==================== */
@@ -1016,8 +1044,18 @@
         var u = resolveImgUrl(sp.u);
         if (!u || preloaded.has(u)) return;
         preloaded.add(u);
-        var im = new Image();
-        im.src = u;
+        if (isPasteImgUrl(u)) {
+          fetchPasteImageAsObjectUrl(u).then(function (blobUrl) {
+            var im = new Image();
+            im.src = blobUrl;
+            document.querySelectorAll('[data-paste-sp="' + u.split("?")[0] + '"]').forEach(function (el) {
+              el.style.backgroundImage = 'url("' + blobUrl + '")';
+            });
+          }).catch(function () {});
+        } else {
+          var im = new Image();
+          im.src = u;
+        }
       });
       document.getElementById("scanTitle").textContent = "📷 " + (data.t || "PACK SCANNER");
       updateProgress();
@@ -1146,7 +1184,8 @@
       function buildBgStyle(spIdx, tileIdx) {
         if (spIdx < 0 || !data.sp || !data.sp[spIdx]) return "";
         var sp = data.sp[spIdx];
-        var spUrl = resolveImgUrl(sp.u);
+        var rawUrl = resolveImgUrl(sp.u);
+        var spUrl = isPasteImgUrl(rawUrl) ? (pasteImgBlobCache.get(rawUrl.split("?")[0]) || "") : rawUrl;
         var col = tileIdx % sp.c;
         var row = Math.floor(tileIdx / sp.c);
         var cx = col * sp.tw;
@@ -1155,7 +1194,7 @@
         var bgH = ((sp.h / sp.th) * 100).toFixed(4) + "%";
         var pX = sp.w > sp.tw ? ((cx / (sp.w - sp.tw)) * 100).toFixed(4) + "%" : "0%";
         var pY = sp.h > sp.th ? ((cy / (sp.h - sp.th)) * 100).toFixed(4) + "%" : "0%";
-        return "background-image:url(" + escH(spUrl) + ");background-size:" + bgW + " " + bgH + ";background-position:" + pX + " " + pY + ";";
+        return (spUrl ? "background-image:url(" + escH(spUrl) + ");" : "") + "background-size:" + bgW + " " + bgH + ";background-position:" + pX + " " + pY + ";";
       }
 
       var bannerHtml =
@@ -1174,6 +1213,12 @@
             : '⬜ MARK PACKED / 打勾已打包') +
         '</button>';
 
+      function getPasteSpAttr(spIdx) {
+        if (spIdx < 0 || !data.sp || !data.sp[spIdx]) return "";
+        var rawUrl = resolveImgUrl(data.sp[spIdx].u);
+        return isPasteImgUrl(rawUrl) ? ' data-paste-sp="' + escH(rawUrl.split("?")[0]) + '"' : "";
+      }
+
       if (skuCnt === 1) {
         var pair0 = order.items[0];
         var sk0 = data.sk[pair0[0]] || ["-", "1F", "ITEM", "", -1, 0];
@@ -1183,7 +1228,7 @@
         host.innerHTML =
           bannerHtml +
           '<div class="scan-single-card' + (qty0 > 1 ? ' multi-qty' : '') + '">' +
-            '<div class="scan-single-photo" style="' + bg0 + '">' +
+            '<div class="scan-single-photo"' + getPasteSpAttr(spIdx0) + ' style="' + bg0 + '">' +
               (spIdx0 < 0 ? '<span style="color:#94a3b8;font-weight:900;font-size:14px">NO PHOTO</span>' : '') +
               (qty0 > 1 ? '<div class="scan-qty-badge">×' + qty0 + '</div>' : '') +
             '</div>' +
@@ -1215,7 +1260,7 @@
               '<span>' + escH(shelf) + '</span>' +
               '<span class="q-pill">' + (qty > 1 ? qty + ' PCS!' : '×1') + '</span>' +
             '</div>' +
-            '<div class="scan-photo-box" style="' + bgStyle + '">' +
+            '<div class="scan-photo-box"' + getPasteSpAttr(spIdx) + ' style="' + bgStyle + '">' +
               (spIdx < 0 ? '<span style="color:#94a3b8;font-weight:900;font-size:14px">NO PHOTO</span>' : '') +
               (qty > 1 ? '<div class="scan-qty-badge">×' + qty + '</div>' : '') +
               '<div class="scan-check-ov"><span>✓ CHECKED</span></div>' +
@@ -2033,26 +2078,34 @@
   topbar.style.display = "block";
   hintFoot.style.display = "block";
 
-  var probe = new Image();
-  probe.onload = function () {
-    statusBox.style.display = "none";
-  };
-  probe.onerror = function () {
-    statusBox.className = "err-box";
-    statusBox.innerHTML =
-      "<strong>⚠ Failed to load image</strong><br/>Please open this page in Chrome / Safari.<br/>" +
-      '<a href="' + imgUrl + '" style="color:#2563eb;font-weight:800">Open full image directly →</a>';
-  };
-  probe.src = imgUrl;
-
   var posterImg = document.createElement("img");
-  posterImg.src = imgUrl;
   posterImg.alt = params.t;
   posterView.appendChild(posterImg);
 
   var bgSizeX = ((W / cardW) * 100).toFixed(4) + "%";
   var bgSizeY = ((H / cardH) * 100).toFixed(4) + "%";
   var tiles = [];
+
+  function applyResolvedPosterSrc(finalImgSrc) {
+    var probe = new Image();
+    probe.onload = function () {
+      statusBox.style.display = "none";
+    };
+    probe.onerror = function () {
+      statusBox.className = "err-box";
+      statusBox.textContent = "";
+      var st = document.createElement("strong");
+      st.textContent = "⚠ Failed to load image";
+      statusBox.appendChild(st);
+      statusBox.appendChild(document.createElement("br"));
+      statusBox.appendChild(document.createTextNode("Please open this page in Chrome / Safari."));
+    };
+    probe.src = finalImgSrc;
+    posterImg.src = finalImgSrc;
+    for (var ti = 0; ti < tiles.length; ti++) {
+      tiles[ti].style.backgroundImage = 'url("' + finalImgSrc + '")';
+    }
+  }
 
   for (var idx = 0; idx < N; idx++) {
     var col = idx % cols;
@@ -2066,7 +2119,6 @@
     tile.className = "tile";
     tile.dataset.idx = String(idx);
     tile.style.aspectRatio = cardW + " / " + cardH;
-    tile.style.backgroundImage = 'url("' + imgUrl + '")';
     tile.style.backgroundSize = bgSizeX + " " + bgSizeY;
     tile.style.backgroundPosition = posX + " " + posY;
 
@@ -2087,6 +2139,19 @@
 
     gridView.appendChild(tile);
     tiles.push(tile);
+  }
+
+  if (isPasteImgUrl(imgUrl)) {
+    fetchPasteImageAsObjectUrl(imgUrl)
+      .then(function (blobUrl) {
+        applyResolvedPosterSrc(blobUrl);
+      })
+      .catch(function () {
+        statusBox.className = "err-box";
+        statusBox.textContent = "⚠ Failed to load picklist image from cloud. Please tap Reload.";
+      });
+  } else {
+    applyResolvedPosterSrc(imgUrl);
   }
 
   function syncUI() {
