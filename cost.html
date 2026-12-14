@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>XM 进货价协作填报</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #2563eb;
+    --green: #059669;
+    --green-bg: #ecfdf5;
+    --amber: #d97706;
+    --amber-bg: #fffbeb;
+    --red: #dc2626;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 100%; max-width: 100%; overflow-x: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    background: #0f172a; color: #fff;
+    padding: 10px 12px 8px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+  }
+  .top-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .top-title { font-size: 16px; font-weight: 900; letter-spacing: 0.2px; }
+  .top-sub { font-size: 11.5px; color: #cbd5e1; margin-top: 2px; }
+  .stat-pill {
+    background: rgba(16, 185, 129, 0.2);
+    border: 1px solid rgba(52, 211, 153, 0.5);
+    color: #6ee7b7;
+    padding: 3px 9px; border-radius: 999px;
+    font-size: 12px; font-weight: 800; white-space: nowrap;
+  }
+  .controls {
+    position: sticky; top: 56px; z-index: 25;
+    background: #fff;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 10px;
+  }
+  .search-wrap {
+    display: flex; gap: 6px; align-items: center;
+  }
+  .search-input {
+    flex: 1; width: 0; min-width: 0; height: 38px;
+    border: 1.5px solid #cbd5e1; border-radius: 10px;
+    padding: 0 12px; font-size: 14px; outline: none;
+    background: #f8fafc;
+  }
+  .search-input:focus { border-color: var(--primary); background: #fff; }
+  .clear-btn {
+    height: 38px; padding: 0 10px;
+    border: 1px solid #cbd5e1; border-radius: 10px;
+    background: #fff; color: #475569; font-size: 12px; font-weight: 700;
+  }
+  .tabs {
+    display: flex; gap: 6px; margin-top: 7px; overflow-x: auto; padding-bottom: 2px;
+  }
+  .tab {
+    flex-shrink: 0;
+    border: 1px solid #cbd5e1; background: #f8fafc; color: #334155;
+    border-radius: 999px; padding: 5px 11px;
+    font-size: 12.5px; font-weight: 700; cursor: pointer;
+  }
+  .tab.active {
+    background: var(--primary); border-color: var(--primary); color: #fff;
+  }
+  .tab.tab-dirty.active {
+    background: var(--green); border-color: var(--green);
+  }
+  .list {
+    padding: 10px 10px 128px;
+    max-width: 720px; margin: 0 auto;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .card {
+    background: var(--card);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 10px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  .card.dirty {
+    border-color: #10b981;
+    background: #f0fdf4;
+  }
+  .card-main {
+    display: flex; gap: 10px; align-items: flex-start;
+  }
+  .thumb {
+    width: 78px; height: 78px; flex-shrink: 0;
+    border-radius: 9px; border: 1px solid #e2e8f0;
+    background-color: #f8fafc;
+    background-repeat: no-repeat;
+    overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    color: #94a3b8; font-size: 11px; font-weight: 700;
+  }
+  .thumb img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .info { flex: 1; min-width: 0; }
+  .sku-row {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .psku {
+    font-size: 15px; font-weight: 900; color: #0f172a;
+    word-break: break-all;
+  }
+  .badge {
+    font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 5px;
+  }
+  .badge-shelf { background: #e0e7ff; color: #3730a3; }
+  .badge-stk { background: #f1f5f9; color: #475569; }
+  .badge-dirty { background: #059669; color: #fff; }
+  .badge-missing { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+  .note {
+    font-size: 12.5px; color: #475569; margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .rmb-row {
+    display: flex; align-items: center; gap: 6px; margin-top: 7px;
+  }
+  .rmb-label {
+    font-size: 12px; font-weight: 900; color: #92400e;
+    background: #fef3c7; padding: 6px 8px; border-radius: 8px;
+    white-space: nowrap;
+  }
+  .rmb-input {
+    flex: 1; width: 0; min-width: 0; height: 38px;
+    border: 1.5px solid #cbd5e1; border-radius: 8px;
+    padding: 0 9px; font-size: 15.5px; font-weight: 900;
+    color: #0f172a; background: #fff; outline: none;
+  }
+  .rmb-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+  .rmb-input.changed { border-color: #059669; color: #047857; background: #fff; }
+  .php-hint {
+    font-size: 11.5px; font-weight: 800; color: #0369a1;
+    white-space: nowrap; flex-shrink: 0; text-align: right;
+  }
+  .sub-toggle-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    margin-top: 7px; padding-top: 6px; border-top: 1px dashed #e2e8f0;
+    font-size: 11.5px; color: #64748b;
+  }
+  .sub-toggle-btn {
+    flex-shrink: 0;
+    border: 1px solid #cbd5e1; background: #fff; color: #334155;
+    border-radius: 7px; padding: 3px 8px; font-size: 11.5px; font-weight: 700;
+    cursor: pointer; white-space: nowrap;
+  }
+  .vars-box {
+    margin-top: 8px; padding-top: 6px; border-top: 1px solid #e2e8f0;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .var-row {
+    display: flex; align-items: center; gap: 6px;
+    background: #f8fafc; border: 1px solid #e2e8f0;
+    border-radius: 8px; padding: 6px 8px;
+  }
+  .var-row.dirty { background: #ecfdf5; border-color: #34d399; }
+  .var-info { flex: 1; min-width: 0; }
+  .var-csku { font-size: 12.5px; font-weight: 800; color: #0f172a; }
+  .var-name { font-size: 11.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .var-input {
+    width: 92px; height: 34px;
+    border: 1.5px solid #cbd5e1; border-radius: 7px;
+    padding: 0 8px; font-size: 14px; font-weight: 800;
+    text-align: right; outline: none; background: #fff;
+  }
+  .var-input:focus { border-color: var(--primary); }
+  .var-input.changed { border-color: #059669; color: #047857; }
+  .bottom-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    background: #fff;
+    border-top: 1.5px solid #cbd5e1;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    box-shadow: 0 -3px 14px rgba(15, 23, 42, 0.1);
+  }
+  .bottom-inner {
+    max-width: 720px; margin: 0 auto;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .name-row {
+    display: flex; align-items: center; gap: 6px; font-size: 12.5px;
+  }
+  .name-input {
+    flex: 1; width: 0; min-width: 0; height: 34px;
+    border: 1px solid #cbd5e1; border-radius: 8px;
+    padding: 0 10px; font-size: 13px; background: #f8fafc;
+  }
+  .submit-row { display: flex; gap: 8px; }
+  .btn-submit {
+    flex: 1; height: 44px; border: none; border-radius: 10px;
+    background: #059669; color: #fff;
+    font-size: 15px; font-weight: 900; cursor: pointer;
+  }
+  .btn-submit:disabled { background: #94a3b8; cursor: not-allowed; }
+  .btn-copy-code {
+    height: 44px; padding: 0 12px;
+    border: 1.5px solid #0284c7; border-radius: 10px;
+    background: #f0f9ff; color: #0369a1;
+    font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  }
+  .center-box {
+    max-width: 420px; margin: 54px auto; padding: 22px 18px;
+    background: #fff; border-radius: 14px; border: 1px solid #e2e8f0;
+    text-align: center; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+  }
+  .center-box h2 { margin: 0 0 8px; font-size: 18px; }
+  .center-box p { margin: 6px 0; color: #475569; font-size: 13.5px; }
+  .pin-input {
+    width: 180px; height: 46px; font-size: 22px; font-weight: 900;
+    text-align: center; letter-spacing: 6px;
+    border: 2px solid #cbd5e1; border-radius: 10px; margin: 12px auto; display: block;
+  }
+  .btn-primary {
+    background: var(--primary); color: #fff; border: none;
+    border-radius: 10px; padding: 11px 22px; font-size: 15px; font-weight: 800; cursor: pointer;
+  }
+  .toast {
+    position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+    z-index: 99; background: rgba(15, 23, 42, 0.94); color: #fff;
+    padding: 9px 16px; border-radius: 10px; font-size: 13px; font-weight: 700;
+    max-width: 90vw; text-align: center; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .toast.show { opacity: 1; }
+  .result-banner {
+    margin: 8px 10px 0; max-width: 720px; margin-left: auto; margin-right: auto;
+    background: #ecfdf5; border: 1.5px solid #10b981; border-radius: 11px;
+    padding: 10px 12px; color: #065f46; font-size: 13px; font-weight: 700;
+  }
+  .empty { text-align: center; padding: 40px 16px; color: #64748b; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="center-box">
+    <h2>⏳ 正在解密加载商品进货价清单...</h2>
+    <p>端到端加密传输中，请稍候 1-2 秒</p>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const app = document.getElementById("app");
+  let toastTimer = null;
+  function showToast(msg, ms = 2800) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), ms);
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function round2(n) {
+    return Math.round(Number(n) * 100) / 100;
+  }
+
+  function b64UrlToBytes(str) {
+    const pad = "=".repeat((4 - (str.length % 4)) % 4);
+    const b64 = (str + pad).replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function bytesToB64Url(bytes) {
+    let bin = "";
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function importAesKey(secretB64Url) {
+    const raw = b64UrlToBytes(secretB64Url);
+    return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  }
+
+  async function encryptJson(obj, secretB64Url) {
+    const key = await importAesKey(secretB64Url);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plain = new TextEncoder().encode(JSON.stringify(obj));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain));
+    const merged = new Uint8Array(iv.length + ct.length);
+    merged.set(iv, 0);
+    merged.set(ct, iv.length);
+    return bytesToB64Url(merged);
+  }
+
+  async function decryptJson(cipherB64Url, secretB64Url) {
+    const key = await importAesKey(secretB64Url);
+    const all = b64UrlToBytes(String(cipherB64Url || "").trim());
+    if (all.length < 16) throw new Error("密文长度异常");
+    const iv = all.subarray(0, 12);
+    const ct = all.subarray(12);
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+
+  async function resolveSpriteUrl(rawUrl) {
+    const s = String(rawUrl || "").trim();
+    if (!s) return "";
+    if (s.startsWith("d:")) {
+      const k = s.slice(2);
+      const r = await fetch(`https://api.pastes.dev/${k}`);
+      if (!r.ok) return "";
+      const txt = (await r.text()).trim();
+      if (txt.startsWith("data:image/")) {
+        const resp = await fetch(txt);
+        return URL.createObjectURL(await resp.blob());
+      }
+      return "";
+    }
+    if (s.startsWith("p:")) return `https://pomf2.lain.la/f/${s.slice(2)}`;
+    return s;
+  }
+
+  // State
+  const state = {
+    pasteKey: "",
+    channelId: "",
+    secret: "",
+    catalog: null,
+    spriteUrls: [],
+    pinUnlocked: false,
+    search: "",
+    filter: "all", // all | missing | filled | dirty
+    expandedIds: new Set(),
+    edits: {}, // key ("psku::<id>" or "<id>::csku::<csku>") -> number
+    fillerName: "",
+    submitting: false,
+    lastSubmittedCode: "",
+    lastSubmittedCount: 0,
+    lastSubmittedAt: ""
+  };
+
+  function draftStorageKey() {
+    return `xm_cost_draft_${state.pasteKey}`;
+  }
+
+  function loadDraft() {
+    try {
+      const savedName = localStorage.getItem("xm_cost_filler_name");
+      if (savedName) state.fillerName = savedName;
+      const raw = localStorage.getItem(draftStorageKey());
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") state.edits = parsed;
+      }
+    } catch (e) {}
+  }
+
+  function saveDraft() {
+    try {
+      localStorage.setItem(draftStorageKey(), JSON.stringify(state.edits));
+      localStorage.setItem("xm_cost_filler_name", state.fillerName || "");
+    } catch (e) {}
+  }
+
+  function getEffectivePskuRmb(it) {
+    const pk = `psku::${it.id}`;
+    if (Object.prototype.hasOwnProperty.call(state.edits, pk)) return state.edits[pk];
+    return it.rmb != null && it.rmb > 0 ? it.rmb : null;
+  }
+
+  function getEffectiveVarRmb(it, v) {
+    if (Object.prototype.hasOwnProperty.call(state.edits, v.k)) return state.edits[v.k];
+    if (v.rmb != null && v.rmb > 0) return v.rmb;
+    return null;
+  }
+
+  function isItemDirty(it) {
+    if (Object.prototype.hasOwnProperty.call(state.edits, `psku::${it.id}`)) return true;
+    return (it.vars || []).some(v => Object.prototype.hasOwnProperty.call(state.edits, v.k));
+  }
+
+  function isItemFilled(it) {
+    if (getEffectivePskuRmb(it) != null) return true;
+    return (it.vars || []).some(v => getEffectiveVarRmb(it, v) != null);
+  }
+
+  function buildDiffEntries() {
+    const entries = [];
+    const items = (state.catalog && state.catalog.items) || [];
+    for (const it of items) {
+      const pk = `psku::${it.id}`;
+      if (Object.prototype.hasOwnProperty.call(state.edits, pk)) {
+        const nv = state.edits[pk];
+        if (Number.isFinite(nv) && nv > 0) {
+          entries.push({
+            type: "psku",
+            itemId: String(it.id),
+            psku: it.psku,
+            note: it.note || "",
+            key: pk,
+            oldRmb: it.rmb != null ? it.rmb : null,
+            newRmb: round2(nv)
+          });
+        }
+      }
+      for (const v of (it.vars || [])) {
+        if (Object.prototype.hasOwnProperty.call(state.edits, v.k)) {
+          const nv = state.edits[v.k];
+          if (Number.isFinite(nv) && nv > 0) {
+            entries.push({
+              type: "var",
+              itemId: String(it.id),
+              psku: it.psku,
+              csku: v.csku,
+              varName: v.n || "",
+              key: v.k,
+              oldRmb: v.rmb != null ? v.rmb : null,
+              newRmb: round2(nv)
+            });
+          }
+        }
+      }
+    }
+    return entries;
+  }
+
+  function spriteThumbStyle(it) {
+    if (Array.isArray(it.sp) && it.sp.length === 2) {
+      const [si, ti] = it.sp;
+      const spMeta = state.catalog && state.catalog.sprites && state.catalog.sprites[si];
+      const spUrl = state.spriteUrls[si];
+      if (spMeta && spUrl) {
+        const cols = spMeta.c || 8;
+        const tw = spMeta.tw || 120;
+        const th = spMeta.th || 120;
+        const col = ti % cols;
+        const row = Math.floor(ti / cols);
+        const box = 78;
+        const bgW = (spMeta.w / tw) * box;
+        const bgH = (spMeta.h / th) * box;
+        const posX = -col * box;
+        const posY = -row * box;
+        return `background-image:url('${spUrl}');background-size:${bgW.toFixed(1)}px ${bgH.toFixed(1)}px;background-position:${posX}px ${posY}px;`;
+      }
+    }
+    return "";
+  }
+
+  function renderPinGate() {
+    app.innerHTML = `
+      <div class="center-box">
+        <h2>🔒 请输入 4 位协作口令</h2>
+        <p>本页面已端到端加密，仅用于填报商品人民币进货价</p>
+        <input class="pin-input" id="pinInput" type="password" inputmode="numeric" maxlength="6" placeholder="••••" autofocus />
+        <button class="btn-primary" id="pinBtn">验证进入</button>
+      </div>
+    `;
+    const check = () => {
+      const v = String(document.getElementById("pinInput").value || "").trim();
+      if (v === String(state.catalog.pin || "").trim()) {
+        state.pinUnlocked = true;
+        renderMain();
+      } else {
+        showToast("口令不正确，请向老板确认");
+      }
+    };
+    document.getElementById("pinBtn").addEventListener("click", check);
+    document.getElementById("pinInput").addEventListener("keydown", e => { if (e.key === "Enter") check(); });
+  }
+
+  function renderMain() {
+    const cat = state.catalog;
+    const fx = Number(cat.fx || 8.4);
+    const items = cat.items || [];
+    const totalCount = items.length;
+    const missingCount = items.filter(it => !isItemFilled(it)).length;
+    const filledCount = totalCount - missingCount;
+    const dirtyEntries = buildDiffEntries();
+    const dirtyItemCount = items.filter(isItemDirty).length;
+
+    const q = state.search.trim().toLowerCase();
+    const filtered = items.filter(it => {
+      if (state.filter === "missing" && isItemFilled(it)) return false;
+      if (state.filter === "filled" && !isItemFilled(it)) return false;
+      if (state.filter === "dirty" && !isItemDirty(it)) return false;
+      if (q) {
+        const hay = `${it.psku} ${it.note || ""} ${it.c1 || ""} ${it.c2 || ""} ${(it.vars || []).map(v => `${v.csku} ${v.n}`).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const cardsHtml = filtered.length === 0
+      ? `<div class="empty">当前筛选条件下没有商品</div>`
+      : filtered.map(it => {
+          const pk = `psku::${it.id}`;
+          const effRmb = getEffectivePskuRmb(it);
+          const isDirty = isItemDirty(it);
+          const pskuChanged = Object.prototype.hasOwnProperty.call(state.edits, pk);
+          const phpTxt = effRmb != null ? `≈₱${round2(effRmb * fx)}` : (it.ref > 0 ? `参考₱${round2(it.ref * fx)}` : "未填");
+          const ph = it.ref > 0 ? `原参考 ${it.ref}` : "填人民币进价";
+          const spStyle = spriteThumbStyle(it);
+          const thumbHtml = spStyle
+            ? `<div class="thumb" style="${spStyle}"></div>`
+            : (it.img ? `<div class="thumb"><img src="${esc(it.img)}" loading="lazy" /></div>` : `<div class="thumb">无图</div>`);
+          const isExp = state.expandedIds.has(String(it.id));
+          const varList = it.vars || [];
+          const varChangedCount = varList.filter(v => Object.prototype.hasOwnProperty.call(state.edits, v.k)).length;
+
+          let varsHtml = "";
+          if (isExp && varList.length > 0) {
+            varsHtml = `<div class="vars-box">` + varList.map(v => {
+              const vChg = Object.prototype.hasOwnProperty.call(state.edits, v.k);
+              const vVal = getEffectiveVarRmb(it, v);
+              return `
+                <div class="var-row ${vChg ? "dirty" : ""}">
+                  <div class="var-info">
+                    <div class="var-csku">${esc(v.csku)} <span style="color:#64748b;font-weight:600">库存${v.stk}</span></div>
+                    <div class="var-name">${esc(v.n || "-")}</div>
+                  </div>
+                  <input class="var-input ${vChg ? "changed" : ""}" type="number" inputmode="decimal" step="0.01" min="0"
+                    data-var-key="${esc(v.k)}" data-item-id="${esc(it.id)}"
+                    placeholder="${effRmb != null ? effRmb : "RMB"}"
+                    value="${vVal != null ? esc(vVal) : ""}" />
+                </div>
+              `;
+            }).join("") + `</div>`;
+          }
+
+          return `
+            <div class="card ${isDirty ? "dirty" : ""}" data-card-id="${esc(it.id)}">
+              <div class="card-main">
+                ${thumbHtml}
+                <div class="info">
+                  <div class="sku-row">
+                    <span class="psku">${esc(it.psku)}</span>
+                    ${it.c2 ? `<span class="badge badge-shelf">${esc(it.c2)}</span>` : ""}
+                    <span class="badge badge-stk">库存 ${it.stk}</span>
+                    ${isDirty ? `<span class="badge badge-dirty">✓ 已改</span>` : (!isItemFilled(it) ? `<span class="badge badge-missing">未填</span>` : "")}
+                  </div>
+                  <div class="note">${esc(it.note || it.c1 || "无品名备注")}</div>
+                  <div class="rmb-row">
+                    <span class="rmb-label">RMB</span>
+                    <input class="rmb-input ${pskuChanged ? "changed" : ""}" type="number" inputmode="decimal" step="0.01" min="0"
+                      data-psku-id="${esc(it.id)}"
+                      placeholder="${esc(ph)}"
+                      value="${effRmb != null ? esc(effRmb) : ""}" />
+                    <span class="php-hint" data-php-id="${esc(it.id)}">${esc(phpTxt)}</span>
+                  </div>
+                </div>
+              </div>
+              ${varList.length > 1 ? `
+                <div class="sub-toggle-row">
+                  <span>整款统一填上面即可；颜色不同价可点右侧展开${varChangedCount > 0 ? `（已改 ${varChangedCount} 个子SKU）` : ""}</span>
+                  <button class="sub-toggle-btn" data-toggle-vars="${esc(it.id)}">${isExp ? "收起子SKU ▲" : `子SKU (${varList.length}) ▾`}</button>
+                </div>
+              ` : ""}
+              ${varsHtml}
+            </div>
+          `;
+        }).join("");
+
+    const resultBanner = state.lastSubmittedAt ? `
+      <div class="result-banner">
+        ✅ 已在 ${esc(state.lastSubmittedAt)} 成功提交 ${state.lastSubmittedCount} 项进货价！老板电脑看板会自动收到。
+        ${state.lastSubmittedCode ? `<div style="margin-top:4px;font-size:12px;font-weight:600">备用同步码：<code>${esc(state.lastSubmittedCode)}</code>（如老板未自动收到，点下方「复制同步码」发微信即可）</div>` : ""}
+      </div>
+    ` : "";
+
+    app.innerHTML = `
+      <div class="topbar">
+        <div class="top-row">
+          <div>
+            <div class="top-title">💰 XM 进货价协作填报</div>
+            <div class="top-sub">共 ${totalCount} 款 · 汇率 1 RMB = ₱${fx} · 端到端加密</div>
+          </div>
+          <span class="stat-pill" id="topDirtyPill">本次已改 ${dirtyEntries.length} 项</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="search-wrap">
+          <input class="search-input" id="searchInput" type="search" placeholder="搜索主SKU、子SKU、品名、货架..." value="${esc(state.search)}" />
+          ${state.search ? `<button class="clear-btn" id="clearSearchBtn">清空</button>` : ""}
+        </div>
+        <div class="tabs">
+          <button class="tab ${state.filter === "all" ? "active" : ""}" data-filter="all">全部 (${totalCount})</button>
+          <button class="tab ${state.filter === "missing" ? "active" : ""}" data-filter="missing">未填 (${missingCount})</button>
+          <button class="tab ${state.filter === "filled" ? "active" : ""}" data-filter="filled">已填 (${filledCount})</button>
+          <button class="tab tab-dirty ${state.filter === "dirty" ? "active" : ""}" data-filter="dirty">本次已改 (${dirtyItemCount})</button>
+        </div>
+      </div>
+
+      ${resultBanner}
+
+      <div class="list" id="cardList">${cardsHtml}</div>
+
+      <div class="bottom-bar">
+        <div class="bottom-inner">
+          <div class="name-row">
+            <span style="font-weight:800;color:#334155;white-space:nowrap">填报人：</span>
+            <input class="name-input" id="fillerNameInput" type="text" placeholder="选填，如：采购 / 小王" value="${esc(state.fillerName)}" />
+          </div>
+          <div class="submit-row">
+            <button class="btn-submit" id="submitBtn" ${state.submitting || dirtyEntries.length === 0 ? "disabled" : ""}>
+              ${state.submitting ? "⏳ 正在加密同步..." : `✅ 提交同步到电脑（${dirtyEntries.length} 项）`}
+            </button>
+            ${state.lastSubmittedCode ? `<button class="btn-copy-code" id="copyCodeBtn">📋 复制同步码</button>` : ""}
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Bind lightweight event listeners (keep focus smoothly without full re-render on every keystroke!)
+    const sInp = document.getElementById("searchInput");
+    let sTimer = null;
+    sInp.addEventListener("input", e => {
+      state.search = e.target.value;
+      clearTimeout(sTimer);
+      sTimer = setTimeout(() => {
+        const pos = sInp.selectionStart;
+        renderMain();
+        const ni = document.getElementById("searchInput");
+        if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (err) {} }
+      }, 160);
+    });
+    const clrBtn = document.getElementById("clearSearchBtn");
+    if (clrBtn) clrBtn.addEventListener("click", () => { state.search = ""; renderMain(); });
+
+    document.querySelectorAll("[data-filter]").forEach(btn => {
+      btn.addEventListener("click", () => { state.filter = btn.dataset.filter; renderMain(); });
+    });
+
+    document.querySelectorAll("[data-toggle-vars]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.toggleVars;
+        if (state.expandedIds.has(id)) state.expandedIds.delete(id);
+        else state.expandedIds.add(id);
+        renderMain();
+      });
+    });
+
+    const refreshCountersOnly = () => {
+      const n = buildDiffEntries().length;
+      const pill = document.getElementById("topDirtyPill");
+      if (pill) pill.textContent = `本次已改 ${n} 项`;
+      const btn = document.getElementById("submitBtn");
+      if (btn && !state.submitting) {
+        btn.disabled = n === 0;
+        btn.textContent = `✅ 提交同步到电脑（${n} 项）`;
+      }
+    };
+
+    document.querySelectorAll("[data-psku-id]").forEach(inp => {
+      inp.addEventListener("input", () => {
+        const id = inp.dataset.pskuId;
+        const pk = `psku::${id}`;
+        const it = (state.catalog.items || []).find(x => String(x.id) === String(id));
+        const raw = inp.value.trim();
+        const num = Number(raw);
+        const origRmb = it && it.rmb != null ? Number(it.rmb) : null;
+        if (raw === "" || !Number.isFinite(num) || num <= 0 || (origRmb !== null && Math.abs(round2(num) - round2(origRmb)) < 0.001)) {
+          delete state.edits[pk];
+          inp.classList.remove("changed");
+        } else {
+          state.edits[pk] = round2(num);
+          inp.classList.add("changed");
+        }
+        const card = inp.closest(".card");
+        if (card && it) card.classList.toggle("dirty", isItemDirty(it));
+        const hint = document.querySelector(`[data-php-id="${id}"]`);
+        if (hint) {
+          const eff = getEffectivePskuRmb(it);
+          hint.textContent = eff != null ? `≈₱${round2(eff * fx)}` : (it && it.ref > 0 ? `参考₱${round2(it.ref * fx)}` : "未填");
+        }
+        saveDraft();
+        refreshCountersOnly();
+      });
+    });
+
+    document.querySelectorAll("[data-var-key]").forEach(inp => {
+      inp.addEventListener("input", () => {
+        const vk = inp.dataset.varKey;
+        const id = inp.dataset.itemId;
+        const it = (state.catalog.items || []).find(x => String(x.id) === String(id));
+        const vObj = it && (it.vars || []).find(x => x.k === vk);
+        const raw = inp.value.trim();
+        const num = Number(raw);
+        const origV = vObj && vObj.rmb != null ? Number(vObj.rmb) : null;
+        if (raw === "" || !Number.isFinite(num) || num <= 0 || (origV !== null && Math.abs(round2(num) - round2(origV)) < 0.001)) {
+          delete state.edits[vk];
+          inp.classList.remove("changed");
+          inp.closest(".var-row")?.classList.remove("dirty");
+        } else {
+          state.edits[vk] = round2(num);
+          inp.classList.add("changed");
+          inp.closest(".var-row")?.classList.add("dirty");
+        }
+        const card = inp.closest(".card");
+        if (card && it) card.classList.toggle("dirty", isItemDirty(it));
+        saveDraft();
+        refreshCountersOnly();
+      });
+    });
+
+    const nameInp = document.getElementById("fillerNameInput");
+    nameInp.addEventListener("input", () => {
+      state.fillerName = nameInp.value.trim();
+      saveDraft();
+    });
+
+    const subBtn = document.getElementById("submitBtn");
+    if (subBtn) subBtn.addEventListener("click", handleSubmit);
+
+    const copyBtn = document.getElementById("copyCodeBtn");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(state.lastSubmittedCode);
+          showToast("✅ 同步码已复制，可直接发微信给老板粘贴导入");
+        } catch (e) {
+          window.prompt("长按全选复制同步码发给老板：", state.lastSubmittedCode);
+        }
+      });
+    }
+  }
+
+  async function handleSubmit() {
+    const entries = buildDiffEntries();
+    if (entries.length === 0) return showToast("还没有填写或修改任何进货价");
+    state.submitting = true;
+    renderMain();
+
+    try {
+      const subId = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      const payload = {
+        v: 1,
+        id: subId,
+        ts: Date.now(),
+        by: state.fillerName || "手机协作者",
+        entries
+      };
+      const cipher = await encryptJson(payload, state.secret);
+
+      let subKey = "";
+      try {
+        const r = await fetch("https://api.pastes.dev/post", {
+          method: "POST",
+          headers: { "Content-Type": "text/plain" },
+          body: cipher
+        });
+        if (r.ok) {
+          const j = await r.json();
+          if (j && j.key) subKey = String(j.key).trim();
+        }
+      } catch (e) {}
+
+      const ntfyMsg = {
+        t: "cost_sub",
+        id: subId,
+        k: subKey,
+        enc: !subKey && cipher.length <= 3200 ? cipher : "",
+        n: entries.length,
+        by: payload.by,
+        ts: payload.ts
+      };
+
+      let ntfyOk = false;
+      if (state.channelId && (ntfyMsg.k || ntfyMsg.enc)) {
+        try {
+          const nr = await fetch(`https://ntfy.sh/${encodeURIComponent(state.channelId)}`, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain" },
+            body: JSON.stringify(ntfyMsg)
+          });
+          ntfyOk = nr.ok;
+        } catch (e) {}
+      }
+
+      const syncCode = subKey ? `XMCOST:${subKey}` : `XMCOST_RAW:${cipher}`;
+      state.lastSubmittedCode = syncCode;
+      state.lastSubmittedCount = entries.length;
+      const now = new Date();
+      const pad2 = n => String(n).padStart(2, "0");
+      state.lastSubmittedAt = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+
+      // Merge submitted edits into local catalog baseline so UI reflects newly saved prices
+      for (const e of entries) {
+        const it = (state.catalog.items || []).find(x => String(x.id) === String(e.itemId));
+        if (!it) continue;
+        if (e.type === "psku") {
+          it.rmb = e.newRmb;
+          (it.vars || []).forEach(v => { v.rmb = null; });
+        } else {
+          const vObj = (it.vars || []).find(x => x.k === e.key);
+          if (vObj) vObj.rmb = e.newRmb;
+        }
+      }
+      state.edits = {};
+      saveDraft();
+      state.submitting = false;
+      renderMain();
+
+      if (ntfyOk) {
+        showToast(`✅ 已成功提交 ${entries.length} 项进货价，电脑端将自动同步！`, 4000);
+      } else {
+        showToast("⚠️ 自动通道波动，请点「复制同步码」发微信给老板粘贴导入", 5000);
+      }
+    } catch (err) {
+      state.submitting = false;
+      renderMain();
+      showToast(`提交失败：${err.message || err}`, 4500);
+    }
+  }
+
+  async function boot() {
+    try {
+      const hash = String(location.hash || "").replace(/^#/, "").trim();
+      const parts = hash.split(";");
+      if (parts.length < 3 || !parts[0] || !parts[1] || !parts[2]) {
+        app.innerHTML = `
+          <div class="center-box">
+            <h2>📱 XM 进货价协作填报</h2>
+            <p>请通过老板从 XM Helper 电脑看板发出的专属链接或二维码打开本页面。</p>
+          </div>
+        `;
+        return;
+      }
+      state.pasteKey = parts[0].trim();
+      state.channelId = parts[1].trim();
+      state.secret = parts[2].trim();
+
+      const resp = await fetch(`https://api.pastes.dev/${encodeURIComponent(state.pasteKey)}`);
+      if (!resp.ok) throw new Error(`商品清单已过期或不存在 (HTTP ${resp.status})，请让老板重新发一个新链接`);
+      const cipherText = (await resp.text()).trim();
+      const catalog = await decryptJson(cipherText, state.secret);
+      if (!catalog || !Array.isArray(catalog.items)) throw new Error("商品清单格式异常");
+
+      state.catalog = catalog;
+      loadDraft();
+
+      // Pre-resolve sprite sheet URLs (handles direct iili.io & d: pastes.dev fallback!)
+      state.spriteUrls = [];
+      for (const sp of (catalog.sprites || [])) {
+        state.spriteUrls.push(await resolveSpriteUrl(sp.url));
+      }
+
+      if (catalog.pin && String(catalog.pin).trim()) {
+        renderPinGate();
+      } else {
+        state.pinUnlocked = true;
+        renderMain();
+      }
+    } catch (err) {
+      app.innerHTML = `
+        <div class="center-box">
+          <h2>❌ 加载失败</h2>
+          <p>${esc(err.message || err)}</p>
+          <p style="font-size:12px;color:#94a3b8">请检查网络连接，或联系老板在插件里重新生成链接</p>
+        </div>
+      `;
+    }
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
