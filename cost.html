@@ -839,7 +839,7 @@
   async function boot() {
     try {
       const hash = String(location.hash || "").replace(/^#/, "").trim();
-      const parts = hash.split(";");
+      const parts = hash.split(/[.;]/);
       if (parts.length < 3 || !parts[0] || !parts[1] || !parts[2]) {
         app.innerHTML = `
           <div class="center-box">
