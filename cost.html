@@ -325,8 +325,26 @@
     return JSON.parse(new TextDecoder().decode(plain));
   }
 
-  async function resolveSpriteUrl(rawUrl) {
-    const s = String(rawUrl || "").trim();
+  function dataUrlToObjectUrl(dataUrl) {
+    try {
+      const m = String(dataUrl || "").match(/^data:([^;]+);base64,(.+)$/);
+      if (!m) return dataUrl;
+      const bin = atob(m[2]);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return URL.createObjectURL(new Blob([u8], { type: m[1] || "image/jpeg" }));
+    } catch (e) {
+      return dataUrl;
+    }
+  }
+
+  async function resolveSpriteObj(sp) {
+    if (!sp) return "";
+    // Preferred (v2.41.3+): Embedded JPEG dataUrl inside encrypted catalog JSON -> zero external image CDN needed!
+    if (sp.data && String(sp.data).startsWith("data:image/")) {
+      return dataUrlToObjectUrl(sp.data);
+    }
+    const s = String(sp.url || "").trim();
     if (!s) return "";
     if (s.startsWith("d:")) {
       const k = s.slice(2);
@@ -334,8 +352,7 @@
       if (!r.ok) return "";
       const txt = (await r.text()).trim();
       if (txt.startsWith("data:image/")) {
-        const resp = await fetch(txt);
-        return URL.createObjectURL(await resp.blob());
+        return dataUrlToObjectUrl(txt);
       }
       return "";
     }
@@ -862,10 +879,10 @@
       state.catalog = catalog;
       loadDraft();
 
-      // Pre-resolve sprite sheet URLs (handles direct iili.io & d: pastes.dev fallback!)
+      // Pre-resolve sprite sheets (v2.41.3 embedded dataUrl OR legacy iili.io / d: URLs!)
       state.spriteUrls = [];
       for (const sp of (catalog.sprites || [])) {
-        state.spriteUrls.push(await resolveSpriteUrl(sp.url));
+        state.spriteUrls.push(await resolveSpriteObj(sp));
       }
 
       if (catalog.pin && String(catalog.pin).trim()) {
