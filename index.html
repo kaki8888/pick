@@ -345,9 +345,14 @@
   .scan-single-card.multi-qty { border-color: #dc2626; background: #fef9c3; }
   .scan-single-photo {
     position: relative; width: 162px; min-width: 162px; height: 162px;
-    background-color: #fff; background-repeat: no-repeat;
+    background-color: #fff; overflow: hidden;
     display: flex; align-items: center; justify-content: center;
     border-right: 1px solid #e2e8f0;
+  }
+  .scan-sp-img {
+    position: absolute; max-width: none; display: block;
+    pointer-events: none; user-select: none; -webkit-user-drag: none;
+    z-index: 1;
   }
   .scan-single-info {
     flex: 1; min-width: 0; padding: 8px 9px;
@@ -377,17 +382,21 @@
   .scan-item-head .q-pill { background: #1e293b; color: #fff; padding: 1px 6px; border-radius: 4px; }
   .scan-item-card.multi-qty .scan-item-head .q-pill { background: #dc2626; color: #fef08a; font-size: 13px; }
   .scan-photo-box {
-    position: relative; width: 100%; aspect-ratio: 1 / 1; background-color: #fff;
-    background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;
+    position: relative; width: 100%; height: 0; padding-top: 100%; overflow: hidden;
+    background-color: #fff;
+  }
+  .scan-no-photo {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #94a3b8; font-weight: 900; font-size: 14px; z-index: 2;
   }
   .scan-qty-badge {
-    position: absolute; right: 6px; bottom: 6px;
+    position: absolute; right: 6px; bottom: 6px; z-index: 3;
     background: #dc2626; color: #fff; border: 2.5px solid #fff;
     border-radius: 10px; padding: 2px 9px; font-size: 22px; font-weight: 900;
     box-shadow: 0 3px 8px rgba(0,0,0,0.4);
   }
   .scan-check-ov {
-    position: absolute; inset: 0; background: rgba(22,163,74,0.45);
+    position: absolute; inset: 0; z-index: 4; background: rgba(22,163,74,0.45);
     display: none; align-items: center; justify-content: center;
   }
   .scan-item-card.checked .scan-check-ov { display: flex; }
@@ -1060,24 +1069,79 @@
           if (obj.extraSns[j].length >= 10) allOrderPairs.push([obj.extraSns[j], obj]);
         }
       }
-      // Preload sprite sheet images in background so every bag photo pops in 0ms!
-      var preloaded = new Set();
+      // Preload sprite sheet images in background with multi-CDN auto-failover so EVERY phone pops photos in 0ms!
+      if (!window.__xmSpResolved) window.__xmSpResolved = new Map();
+      if (!window.__xmSpInFlight) window.__xmSpInFlight = new Set();
+      var spResolved = window.__xmSpResolved;
+      var spInFlight = window.__xmSpInFlight;
+
+      function applyResolvedSpToDom(rawKey, winUrl) {
+        spResolved.set(rawKey, winUrl);
+        document.querySelectorAll('img[data-sp-key="' + rawKey.replace(/"/g, "") + '"]').forEach(function (imgEl) {
+          if (imgEl.getAttribute("src") !== winUrl) imgEl.setAttribute("src", winUrl);
+        });
+      }
+
+      function preloadSpriteWithFailover(rawUrl) {
+        var rawKey = String(rawUrl || "").split("?")[0];
+        if (!rawKey || spResolved.has(rawKey) || spInFlight.has(rawKey)) return;
+        spInFlight.add(rawKey);
+        if (isPasteImgUrl(rawUrl)) {
+          fetchPasteImageAsObjectUrl(rawUrl).then(function (dataUrl) {
+            applyResolvedSpToDom(rawKey, dataUrl);
+          }).catch(function () {
+            spInFlight.delete(rawKey);
+          });
+          return;
+        }
+        var cands = buildImgCdnCandidates(rawUrl);
+        if (!cands.length) { spInFlight.delete(rawKey); return; }
+        var settled = false;
+        var backupsStarted = false;
+        var failCnt = 0;
+        var tid = null;
+
+        function finishWin(winUrl) {
+          if (settled) return;
+          settled = true;
+          if (tid) { clearTimeout(tid); tid = null; }
+          applyResolvedSpToDom(rawKey, winUrl);
+        }
+        function startBackups() {
+          if (settled || backupsStarted) return;
+          backupsStarted = true;
+          for (var ci = 1; ci < cands.length; ci++) probe(cands[ci], false);
+        }
+        function onFail(isPrimary) {
+          if (settled) return;
+          failCnt++;
+          if (isPrimary && !backupsStarted && cands.length > 1) {
+            startBackups();
+            return;
+          }
+          if (failCnt >= cands.length) {
+            settled = true;
+            if (tid) { clearTimeout(tid); tid = null; }
+            spInFlight.delete(rawKey);
+          }
+        }
+        function probe(uCand, isPrimary) {
+          var im = new Image();
+          im.referrerPolicy = "no-referrer";
+          im.onload = function () {
+            if (im.naturalWidth > 0) finishWin(uCand);
+            else onFail(isPrimary);
+          };
+          im.onerror = function () { onFail(isPrimary); };
+          im.src = uCand;
+        }
+        probe(cands[0], true);
+        if (cands.length > 1) tid = setTimeout(startBackups, 2000);
+      }
+
       (data.sp || []).forEach(function (sp) {
         var u = resolveImgUrl(sp.u);
-        if (!u || preloaded.has(u)) return;
-        preloaded.add(u);
-        if (isPasteImgUrl(u)) {
-          fetchPasteImageAsObjectUrl(u).then(function (blobUrl) {
-            var im = new Image();
-            im.src = blobUrl;
-            document.querySelectorAll('[data-paste-sp="' + u.split("?")[0] + '"]').forEach(function (el) {
-              el.style.backgroundImage = 'url("' + blobUrl + '")';
-            });
-          }).catch(function () {});
-        } else {
-          var im = new Image();
-          im.src = u;
-        }
+        if (u) preloadSpriteWithFailover(u);
       });
       document.getElementById("scanTitle").textContent = "📷 " + (data.t || "PACK SCANNER");
       updateProgress();
@@ -1203,20 +1267,27 @@
       var seqTxt = "#" + String(order.seq).padStart(seqPad, "0");
       var tkTail = order.tracking ? order.tracking.slice(-6) : (order.orderSn ? order.orderSn.slice(-6) : "");
 
-      function buildBgStyle(spIdx, tileIdx) {
-        if (spIdx < 0 || !data.sp || !data.sp[spIdx]) return "";
+      function buildSpriteImgHtml(spIdx, tileIdx) {
+        if (spIdx < 0 || !data.sp || !data.sp[spIdx]) {
+          return '<span class="scan-no-photo">NO PHOTO</span>';
+        }
         var sp = data.sp[spIdx];
         var rawUrl = resolveImgUrl(sp.u);
-        var spUrl = isPasteImgUrl(rawUrl) ? (pasteImgBlobCache.get(rawUrl.split("?")[0]) || "") : rawUrl;
+        var rawKey = String(rawUrl || "").split("?")[0];
+        var resolvedMap = window.__xmSpResolved;
+        var spUrl = (resolvedMap && resolvedMap.get(rawKey))
+          || (isPasteImgUrl(rawUrl) ? (pasteImgBlobCache.get(rawKey) || "") : rawUrl);
         var col = tileIdx % sp.c;
         var row = Math.floor(tileIdx / sp.c);
         var cx = col * sp.tw;
         var cy = row * sp.th;
-        var bgW = ((sp.w / sp.tw) * 100).toFixed(4) + "%";
-        var bgH = ((sp.h / sp.th) * 100).toFixed(4) + "%";
-        var pX = sp.w > sp.tw ? ((cx / (sp.w - sp.tw)) * 100).toFixed(4) + "%" : "0%";
-        var pY = sp.h > sp.th ? ((cy / (sp.h - sp.th)) * 100).toFixed(4) + "%" : "0%";
-        return (spUrl ? "background-image:url(" + escH(spUrl) + ");" : "") + "background-size:" + bgW + " " + bgH + ";background-position:" + pX + " " + pY + ";";
+        var wPct = ((sp.w / sp.tw) * 100).toFixed(4) + "%";
+        var hPct = ((sp.h / sp.th) * 100).toFixed(4) + "%";
+        var lPct = (-(cx / sp.tw) * 100).toFixed(4) + "%";
+        var tPct = (-(cy / sp.th) * 100).toFixed(4) + "%";
+        return '<img class="scan-sp-img" alt="" referrerpolicy="no-referrer" decoding="async" data-sp-key="' +
+          escH(rawKey) + '"' + (spUrl ? ' src="' + escH(spUrl) + '"' : '') +
+          ' style="width:' + wPct + ';height:' + hPct + ';left:' + lPct + ';top:' + tPct + ';" />';
       }
 
       var bannerHtml =
@@ -1235,23 +1306,16 @@
             : '⬜ MARK PACKED / 打勾已打包') +
         '</button>';
 
-      function getPasteSpAttr(spIdx) {
-        if (spIdx < 0 || !data.sp || !data.sp[spIdx]) return "";
-        var rawUrl = resolveImgUrl(data.sp[spIdx].u);
-        return isPasteImgUrl(rawUrl) ? ' data-paste-sp="' + escH(rawUrl.split("?")[0]) + '"' : "";
-      }
-
       if (skuCnt === 1) {
         var pair0 = order.items[0];
         var sk0 = data.sk[pair0[0]] || ["-", "1F", "ITEM", "", -1, 0];
         var qty0 = Math.max(1, Number(pair0[1] || 1));
         var pCode0 = sk0[0], shelf0 = sk0[1], color0 = sk0[2], csku0 = sk0[3], spIdx0 = sk0[4], tileIdx0 = sk0[5];
-        var bg0 = buildBgStyle(spIdx0, tileIdx0);
         host.innerHTML =
           bannerHtml +
           '<div class="scan-single-card' + (qty0 > 1 ? ' multi-qty' : '') + '">' +
-            '<div class="scan-single-photo"' + getPasteSpAttr(spIdx0) + ' style="' + bg0 + '">' +
-              (spIdx0 < 0 ? '<span style="color:#94a3b8;font-weight:900;font-size:14px">NO PHOTO</span>' : '') +
+            '<div class="scan-single-photo">' +
+              buildSpriteImgHtml(spIdx0, tileIdx0) +
               (qty0 > 1 ? '<div class="scan-qty-badge">×' + qty0 + '</div>' : '') +
             '</div>' +
             '<div class="scan-single-info">' +
@@ -1275,15 +1339,14 @@
           var sk = data.sk[pair[0]] || ["-", "1F", "ITEM", "", -1, 0];
           var qty = Math.max(1, Number(pair[1] || 1));
           var pCode = sk[0], shelf = sk[1], color = sk[2], csku = sk[3], spIdx = sk[4], tileIdx = sk[5];
-          var bgStyle = buildBgStyle(spIdx, tileIdx);
           cardsHtml += '<div class="scan-item-card' + (qty > 1 ? ' multi-qty' : '') + '" data-item-card="1">' +
             '<div class="scan-item-head" style="background:' + shelfColor(shelf) + '">' +
               '<span class="p-pill">' + escH(pCode) + '</span>' +
               '<span>' + escH(shelf) + '</span>' +
               '<span class="q-pill">' + (qty > 1 ? qty + ' PCS!' : '×1') + '</span>' +
             '</div>' +
-            '<div class="scan-photo-box"' + getPasteSpAttr(spIdx) + ' style="' + bgStyle + '">' +
-              (spIdx < 0 ? '<span style="color:#94a3b8;font-weight:900;font-size:14px">NO PHOTO</span>' : '') +
+            '<div class="scan-photo-box">' +
+              buildSpriteImgHtml(spIdx, tileIdx) +
               (qty > 1 ? '<div class="scan-qty-badge">×' + qty + '</div>' : '') +
               '<div class="scan-check-ov"><span>✓ CHECKED</span></div>' +
             '</div>' +
